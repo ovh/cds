@@ -101,6 +101,22 @@
         "command": "vscode-cds.loadMoreRuns",
         "title": "Load More Runs",
         "category": "CDS"
+      },
+      {
+        "command": "vscode-cds.expandRun",
+        "title": "Expand Run",
+        "category": "CDS"
+      },
+      {
+        "command": "vscode-cds.expandJob",
+        "title": "Expand Job",
+        "category": "CDS"
+      },
+      {
+        "command": "vscode-cds.showStepLogs",
+        "title": "Show Step Logs",
+        "category": "CDS",
+        "icon": "$(output)"
       }
     ],
     "configuration": {
@@ -190,6 +206,18 @@
         },
         {
           "command": "vscode-cds.loadMoreRuns",
+          "when": "false"
+        },
+        {
+          "command": "vscode-cds.expandRun",
+          "when": "false"
+        },
+        {
+          "command": "vscode-cds.expandJob",
+          "when": "false"
+        },
+        {
+          "command": "vscode-cds.showStepLogs",
           "when": "false"
         }
       ]
