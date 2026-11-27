@@ -29,10 +29,11 @@ func PublishProjectEvent(ctx context.Context, payload interface{}, key string, u
 
 // PublishAddProject publishes an event for the creation of the given project
 func PublishAddProject(ctx context.Context, p *sdk.Project, u sdk.Identifiable) {
+	masked := p.WithoutSecrets()
 	e := sdk.EventProjectAdd{
-		Variables:   p.Variables,
+		Variables:   masked.Variables,
 		Permissions: p.ProjectGroups,
-		Keys:        p.Keys,
+		Keys:        masked.Keys,
 		Metadata:    p.Metadata,
 	}
 	PublishProjectEvent(ctx, e, p.Key, u)
@@ -190,7 +191,7 @@ func PublishUpdateProjectIntegration(ctx context.Context, p *sdk.Project, pf sdk
 // PublishDeleteProjectIntegration publishes an event on deleting integration
 func PublishDeleteProjectIntegration(ctx context.Context, p *sdk.Project, pf sdk.ProjectIntegration, u sdk.Identifiable) {
 	e := sdk.EventProjectIntegrationDelete{
-		Integration: pf,
+		Integration: pf.WithoutSecrets(),
 	}
 	PublishProjectEvent(ctx, e, p.Key, u)
 }

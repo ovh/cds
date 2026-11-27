@@ -31,7 +31,7 @@ func publishApplicationEvent(ctx context.Context, payload interface{}, key, appN
 // PublishAddApplication publishes an event for the creation of the given application
 func PublishAddApplication(ctx context.Context, projKey string, app sdk.Application, u sdk.Identifiable) {
 	e := sdk.EventApplicationAdd{
-		Application: app,
+		Application: app.WithoutSecrets(),
 	}
 	publishApplicationEvent(ctx, e, projKey, app.Name, u)
 }
@@ -40,10 +40,10 @@ func PublishAddApplication(ctx context.Context, projKey string, app sdk.Applicat
 func PublishUpdateApplication(ctx context.Context, projKey string, app sdk.Application, oldApp sdk.Application, u sdk.Identifiable) {
 	e := sdk.EventApplicationUpdate{
 		NewMetadata:           app.Metadata,
-		NewRepositoryStrategy: app.RepositoryStrategy,
+		NewRepositoryStrategy: app.RepositoryStrategy.WithoutSecrets(),
 		NewName:               app.Name,
 		OldMetadata:           oldApp.Metadata,
-		OldRepositoryStrategy: oldApp.RepositoryStrategy,
+		OldRepositoryStrategy: oldApp.RepositoryStrategy.WithoutSecrets(),
 		OldName:               oldApp.Name,
 	}
 	publishApplicationEvent(ctx, e, projKey, app.Name, u)
@@ -57,11 +57,8 @@ func PublishDeleteApplication(ctx context.Context, projKey string, app sdk.Appli
 
 // PublishAddVariableApplication publishes an event when adding a new variable
 func PublishAddVariableApplication(ctx context.Context, projKey string, app sdk.Application, v sdk.ApplicationVariable, u sdk.Identifiable) {
-	if sdk.NeedPlaceholder(v.Type) {
-		v.Value = sdk.PasswordPlaceholder
-	}
 	e := sdk.EventApplicationVariableAdd{
-		Variable: v,
+		Variable: v.WithoutSecrets(),
 	}
 	publishApplicationEvent(ctx, e, projKey, app.Name, u)
 }
@@ -69,8 +66,8 @@ func PublishAddVariableApplication(ctx context.Context, projKey string, app sdk.
 // PublishUpdateVariableApplication publishes an event when updating a variable
 func PublishUpdateVariableApplication(ctx context.Context, projKey string, app sdk.Application, v sdk.ApplicationVariable, vOld sdk.ApplicationVariable, u sdk.Identifiable) {
 	e := sdk.EventApplicationVariableUpdate{
-		OldVariable: vOld,
-		NewVariable: v,
+		OldVariable: vOld.WithoutSecrets(),
+		NewVariable: v.WithoutSecrets(),
 	}
 	publishApplicationEvent(ctx, e, projKey, app.Name, u)
 }
@@ -78,21 +75,21 @@ func PublishUpdateVariableApplication(ctx context.Context, projKey string, app s
 // PublishDeleteVariableApplication publishes an event when deleting a new variable
 func PublishDeleteVariableApplication(ctx context.Context, projKey string, app sdk.Application, v sdk.ApplicationVariable, u sdk.Identifiable) {
 	e := sdk.EventApplicationVariableDelete{
-		Variable: v,
+		Variable: v.WithoutSecrets(),
 	}
 	publishApplicationEvent(ctx, e, projKey, app.Name, u)
 }
 
 func PublishApplicationKeyAdd(ctx context.Context, projKey string, app sdk.Application, k sdk.ApplicationKey, u sdk.Identifiable) {
 	e := sdk.EventApplicationKeyAdd{
-		Key: k,
+		Key: k.WithoutSecrets(),
 	}
 	publishApplicationEvent(ctx, e, projKey, app.Name, u)
 }
 
 func PublishApplicationKeyDelete(ctx context.Context, projKey string, app sdk.Application, k sdk.ApplicationKey, u sdk.Identifiable) {
 	e := sdk.EventApplicationKeyDelete{
-		Key: k,
+		Key: k.WithoutSecrets(),
 	}
 	publishApplicationEvent(ctx, e, projKey, app.Name, u)
 }

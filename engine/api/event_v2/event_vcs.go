@@ -10,7 +10,7 @@ import (
 )
 
 func PublishVCSEvent(ctx context.Context, store cache.Store, eventType sdk.EventType, projectKey string, vcs sdk.VCSProject, u sdk.AuthentifiedUser) {
-	bts, _ := json.Marshal(vcs)
+	bts, _ := json.Marshal(vcs.WithoutSecrets())
 	e := sdk.VCSEvent{
 		GlobalEventV2: sdk.GlobalEventV2{
 			ID:        sdk.UUID(),

@@ -71,12 +71,14 @@ func (f WebsocketFilter) Key() string {
 		return fmt.Sprintf("%s-%s-%s-%d", f.Type, f.ProjectKey, f.WorkflowName, f.WorkflowRunNumber)
 	case WebsocketFilterTypeWorkflowNodeRun:
 		return fmt.Sprintf("%s-%s-%s-%d", f.Type, f.ProjectKey, f.WorkflowName, f.WorkflowNodeRunID)
+	// Names are only unique within a project: the key carries the project, whose read access is what
+	// was checked when the filter was registered.
 	case WebsocketFilterTypePipeline:
-		return fmt.Sprintf("%s-%s", f.Type, f.PipelineName)
+		return fmt.Sprintf("%s-%s-%s", f.Type, f.ProjectKey, f.PipelineName)
 	case WebsocketFilterTypeApplication:
-		return fmt.Sprintf("%s-%s", f.Type, f.ApplicationName)
+		return fmt.Sprintf("%s-%s-%s", f.Type, f.ProjectKey, f.ApplicationName)
 	case WebsocketFilterTypeEnvironment:
-		return fmt.Sprintf("%s-%s", f.Type, f.EnvironmentName)
+		return fmt.Sprintf("%s-%s-%s", f.Type, f.ProjectKey, f.EnvironmentName)
 	case WebsocketFilterTypeOperation:
 		return fmt.Sprintf("%s-%s-%s", f.Type, f.ProjectKey, f.OperationUUID)
 	case WebsocketFilterTypeDryRunRetentionWorkflow:

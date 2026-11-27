@@ -1,7 +1,7 @@
 import { AfterViewInit, ChangeDetectionStrategy, ChangeDetectorRef, Component, HostListener, inject, OnDestroy, TemplateRef, ViewChild } from "@angular/core";
 import { AutoUnsubscribe } from "app/shared/decorator/autoUnsubscribe";
 import { from, interval, lastValueFrom, Subscription } from "rxjs";
-import { RUN_SUMMARY_HEADERS, runInsertIndex, V2WorkflowRunService } from "app/service/workflowv2/workflow.service";
+import { isRunBehind, isRunJobBehind, RUN_SUMMARY_HEADERS, runInsertIndex, V2WorkflowRunService } from "app/service/workflowv2/workflow.service";
 import { PreferencesState } from "app/store/preferences.state";
 import { Store } from "@ngxs/store";
 import * as actionPreferences from "app/store/preferences.action";
@@ -213,6 +213,7 @@ export class ProjectV2RunComponent implements AfterViewInit, OnDestroy {
         this.connectedSubscription = this._eventV2Service.connected$.subscribe(connected => {
             if (connected && this.workflowRun) {
                 this.scheduleReload();
+                this.scheduleRunsRefresh();
             }
         });
     }
@@ -245,7 +246,12 @@ export class ProjectV2RunComponent implements AfterViewInit, OnDestroy {
     // it displays cannot be trusted when the user comes back to it.
     @HostListener('document:visibilitychange')
     onVisibilityChange(): void {
-        if (document.visibilityState === 'visible' && this.workflowRun && !this.workflowRunIsTerminated) {
+        if (document.visibilityState !== 'visible' || !this.workflowRun) {
+            return;
+        }
+        // Other runs of the workflow may have started meanwhile, whether this one ended or not.
+        this.scheduleRunsRefresh();
+        if (!this.workflowRunIsTerminated) {
             this.scheduleReload();
         }
     }
@@ -298,6 +304,7 @@ export class ProjectV2RunComponent implements AfterViewInit, OnDestroy {
         if ([EventV2Type.EventRunCrafted, EventV2Type.EventRunBuilding, EventV2Type.EventRunEnded, EventV2Type.EventRunRestart].indexOf(event.type) === -1) { return; }
         if (!this.runs) { return; }
         const idx = this.runs.findIndex(run => run.id === event.workflow_run_id);
+        if (idx !== -1 && isRunBehind(this.runs[idx], event.payload)) { return; }
         delete (this.animatedRuns[event.payload.id]);
         this._cd.detectChanges();
         if (idx !== -1) {
@@ -317,9 +324,9 @@ export class ProjectV2RunComponent implements AfterViewInit, OnDestroy {
     }
 
     private applyRunEvent(event: FullEventV2): void {
-        if (!this.isNewerEvent('run', event)) { return; }
-
         const run = event.payload as V2WorkflowRun;
+        if (isRunBehind(this.workflowRun, run) || !this.isNewerEvent('run', event)) { return; }
+
         const previousStatus = this.workflowRun.status;
         const previousAttempt = this.workflowRun.run_attempt;
         const previousShape = ProjectV2RunComponent.workflowShape(this.workflowRun.workflow_data?.workflow);
@@ -366,10 +373,13 @@ export class ProjectV2RunComponent implements AfterViewInit, OnDestroy {
 
     private applyRunJobEvent(event: FullEventV2): void {
         if (!this.jobs || event.run_attempt !== this.selectedRunAttempt) { return; }
-        if (!this.isNewerEvent(`job-${event.run_job_id}`, event)) { return; }
 
         const job = event.payload as V2WorkflowRunJob;
         if (!job?.id) { return; }
+
+        const idx = this.jobs.findIndex(j => j.id === job.id);
+        if (idx !== -1 && isRunJobBehind(this.jobs[idx], job)) { return; }
+        if (!this.isNewerEvent(`job-${event.run_job_id}`, event)) { return; }
 
         // A job the displayed definition does not know about: it was added by a template or a matrix
         // expanded after the graph was drawn, the run has to be read again to get its new definition.
@@ -378,7 +388,6 @@ export class ProjectV2RunComponent implements AfterViewInit, OnDestroy {
             return;
         }
 
-        const idx = this.jobs.findIndex(j => j.id === job.id);
         if (idx !== -1) {
             this.jobs = this.jobs.map((j, i) => i === idx ? job : j);
         } else {
@@ -484,6 +493,10 @@ export class ProjectV2RunComponent implements AfterViewInit, OnDestroy {
 
     private scheduleRunInfoRefresh(): void {
         this.scheduleRefresh('infos', 1000, () => this.loadRunInfos());
+    }
+
+    private scheduleRunsRefresh(): void {
+        this.scheduleRefresh('runs', 300, () => this.loadRuns());
     }
 
     private scheduleRefresh(key: string, delayMs: number, refresh: () => Promise<void>): void {
@@ -696,7 +709,10 @@ export class ProjectV2RunComponent implements AfterViewInit, OnDestroy {
         if (!jobs) {
             return;
         }
-        this.jobs = jobs;
+        // A read is not ordered with the events: what it answers may be older than what an event
+        // brought while it was on its way.
+        const held = new Map((this.jobs ?? []).map(j => [j.id, j]));
+        this.jobs = jobs.map(j => isRunJobBehind(held.get(j.id), j) ? held.get(j.id) : j);
         this.hasJobsFailed = this.jobs.filter(j => V2WorkflowRunJobStatusIsFailed(j.status)).length > 0;
         this.hasSkippedGateJobs = this.getSkippedGateJobIds().length > 0;
     }
@@ -781,7 +797,7 @@ export class ProjectV2RunComponent implements AfterViewInit, OnDestroy {
             return;
         }
 
-        if (run) {
+        if (run && !isRunBehind(this.workflowRun, run)) {
             this.applyRun(run);
             // Draw the graph again when the definition of the run changed, a template or a matrix
             // having replaced the job that declared them.
@@ -1357,7 +1373,9 @@ export class ProjectV2RunComponent implements AfterViewInit, OnDestroy {
             nzSize: 'large',
             nzBodyStyle: { 'padding': '0' }
         });
-        drawerRef.afterClose.subscribe(data => { });
+        // The run started from the drawer is pushed to the sidebar by its events, unless they were
+        // lost: the drawer has waited for the run to exist, reading the runs again costs little.
+        drawerRef.afterClose.subscribe(() => this.loadRuns());
     }
 
     confirmCopy(event: any) {

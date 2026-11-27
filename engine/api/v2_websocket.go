@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"math/rand"
 	"net/http"
 	"net/url"
 	"strings"
@@ -84,12 +83,37 @@ func (f webSocketV2Filters) GetFirstByType(filterType sdk.WebsocketV2FilterType)
 	return nil
 }
 
+// websocketV2OutboxSize bounds the events waiting to be written to one client. They share their
+// payload with every other client, so holding many costs little; a client that lets that many pile
+// up is dropped, and catches up by reading everything again when it reconnects.
+const websocketV2OutboxSize = 1024
+
 type websocketV2ClientData struct {
 	AuthConsumer sdk.AuthUserConsumer
 	mutex        sync.Mutex
 	filters      webSocketV2Filters
 	accessMutex  sync.Mutex
 	access       *runJobAccess
+	// outbox is written by a single goroutine, so a client receives the events in the order this
+	// instance dispatched them.
+	outbox chan sdk.WebsocketV2Event
+}
+
+func newV2ClientData(consumer sdk.AuthUserConsumer) *websocketV2ClientData {
+	return &websocketV2ClientData{
+		AuthConsumer: consumer,
+		outbox:       make(chan sdk.WebsocketV2Event, websocketV2OutboxSize),
+	}
+}
+
+// push queues an event for the client without waiting, and reports false when its outbox is full.
+func (c *websocketV2ClientData) push(e sdk.FullEventV2) bool {
+	select {
+	case c.outbox <- sdk.WebsocketV2Event{Status: "OK", Event: e}:
+		return true
+	default:
+		return false
+	}
 }
 
 // runJobAccessTTL bounds how long the permissions of a client are held before being read again. A
@@ -272,7 +296,10 @@ func (a *API) initWebsocketV2(pubSubKey string) error {
 	if err != nil {
 		return sdk.WrapError(err, "unable to subscribe to %s", pubSubKey)
 	}
-	a.WSV2Broker = websocket.NewBroker()
+	// Unthrottled: the events of every run of the platform go through this channel, the progress of
+	// each building job among them, which a throttled read falls behind until redis cuts the
+	// subscription. The handler only matches filters and queues, see websocketV2OnMessage.
+	a.WSV2Broker = websocket.NewBroker(websocket.WithoutReadThrottling())
 	a.WSV2Broker.OnMessage(func(m []byte) {
 		telemetry.Record(a.Router.Background, WebSocketV2Events, 1)
 
@@ -298,12 +325,13 @@ func (a *API) getWebsocketV2Handler() service.Handler {
 		}
 		defer c.Close()
 
+		ctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+
 		uc := getUserConsumer(ctx)
 
 		wsClient := websocket.NewClient(c)
-		wsClientData := &websocketV2ClientData{
-			AuthConsumer: *uc,
-		}
+		wsClientData := newV2ClientData(*uc)
 
 		wsClient.OnMessage(func(m []byte) {
 			if err := wsClientData.updateEventFilters(ctx, a.mustDBWithCtx(ctx), a.Cache, m); err != nil {
@@ -317,7 +345,27 @@ func (a *API) getWebsocketV2Handler() service.Handler {
 		a.WSV2Server.AddClient(wsClient, wsClientData)
 		defer a.WSV2Server.RemoveClient(wsClient.UUID())
 
+		a.GoRoutines.Exec(ctx, "websocketV2.write-"+wsClient.UUID(), func(ctx context.Context) {
+			a.websocketV2Write(ctx, wsClient, wsClientData)
+		})
+
 		return wsClient.Listen(ctx, a.GoRoutines)
+	}
+}
+
+// websocketV2Write writes the outbox of a client to its connection, one event after the other.
+func (a *API) websocketV2Write(ctx context.Context, wsClient websocket.Client, c *websocketV2ClientData) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case e := <-c.outbox:
+			if err := wsClient.Send(e); err != nil {
+				log.Debug(ctx, "api.websocketV2Write> can't send to client %s it will be removed: %+v", wsClient.UUID(), err)
+				a.WSV2Server.RemoveClient(wsClient.UUID())
+				return
+			}
+		}
 	}
 }
 
@@ -340,53 +388,53 @@ func (a *API) websocketV2OnMessage(e sdk.FullEventV2) {
 		}
 	}
 
-	clientIDs := a.WSV2Server.server.ClientIDs()
-	// Randomize the order of client to prevent the old client to always received new events in priority
-	rand.Shuffle(len(clientIDs), func(i, j int) { clientIDs[i], clientIDs[j] = clientIDs[j], clientIDs[i] })
+	// Filters are matched here and the event queued right away for the clients needing no post
+	// check, without a goroutine: the clients watching a run, which receive the most events, get them
+	// in the order this instance read them, and a client matching nothing costs nothing.
+	for _, clientID := range a.WSV2Server.server.ClientIDs() {
+		c := a.WSV2Server.GetClientData(clientID)
+		if c == nil {
+			continue
+		}
 
-	for _, id := range clientIDs {
-		// Copy idx for goroutine
-		clientID := id
+		c.mutex.Lock()
+		found, needPostCheck := c.filters.HasOneKey(eventKeys...)
+		c.mutex.Unlock()
 
-		// Send the event to the client websocket within a goroutine
+		if !found {
+			continue
+		}
+
+		if !needPostCheck {
+			a.websocketV2Push(clientID, c, e)
+			continue
+		}
+
+		// The post check may read the permissions of the client, it must not hold the others.
 		a.GoRoutines.Exec(context.Background(), "websocket-"+clientID, func(ctx context.Context) {
-			c := a.WSV2Server.GetClientData(clientID)
-			if c == nil {
+			allowed, err := c.eventPostCheck(ctx, a.mustDBWithCtx(ctx), a.Cache, e, run)
+			if err != nil {
+				err = sdk.WrapError(err, "unable to validate event post check for client %s with consumer id: %s", clientID, c.AuthConsumer.ID)
+				ctx = sdk.ContextWithStacktrace(ctx, err)
+				log.Error(ctx, err.Error())
 				return
 			}
-
-			c.mutex.Lock()
-			found, needPostCheck := c.filters.HasOneKey(eventKeys...)
-			c.mutex.Unlock()
-
-			log.Debug(ctx, "api.websocketV2OnMessage> check if event need to be sent to client %s for user %s with keys: %q return found: %t and needPostCheck: %t", clientID, c.AuthConsumer.GetUsername(), eventKeys, found, needPostCheck)
-
-			if !found {
-				return
-			}
-
-			if needPostCheck {
-				allowed, err := c.eventPostCheck(ctx, a.mustDBWithCtx(ctx), a.Cache, e, run)
-				if err != nil {
-					err = sdk.WrapError(err, "unable to validate event post check for client %s with consumer id: %s", clientID, c.AuthConsumer.ID)
-					ctx = sdk.ContextWithStacktrace(ctx, err)
-					log.Error(ctx, err.Error())
-					return
-				}
-				if !allowed {
-					return
-				}
-			}
-			log.Debug(ctx, "api.websocketV2OnMessage> send data to client %s for user %s", clientID, c.AuthConsumer.GetUsername())
-			if err := a.WSV2Server.server.SendToClient(clientID, sdk.WebsocketV2Event{
-				Status: "OK",
-				Event:  e,
-			}); err != nil {
-				log.Debug(ctx, "api.websocketV2OnMessage> can't send to client %s it will be removed: %+v", clientID, err)
-				a.WSV2Server.RemoveClient(clientID)
+			if allowed {
+				a.websocketV2Push(clientID, c, e)
 			}
 		})
 	}
+}
+
+// websocketV2Push queues an event for a client. A client too far behind is dropped: its connection
+// is closed, so that it reconnects and reads everything again rather than staying open without
+// receiving anything.
+func (a *API) websocketV2Push(clientID string, c *websocketV2ClientData, e sdk.FullEventV2) {
+	if c.push(e) {
+		return
+	}
+	log.Warn(context.Background(), "api.websocketV2Push> client %s of %s is too far behind, %d events pending, it will be removed", clientID, c.AuthConsumer.GetUsername(), websocketV2OutboxSize)
+	a.WSV2Server.RemoveClient(clientID)
 }
 
 // This func will compute all the filter keys that match a given event.

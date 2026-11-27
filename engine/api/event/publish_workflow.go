@@ -37,7 +37,7 @@ func publishWorkflowEvent(ctx context.Context, payload interface{}, key, workflo
 // PublishWorkflowAdd publishes an event for the creation of the given Workflow
 func PublishWorkflowAdd(ctx context.Context, projKey string, w sdk.Workflow, u sdk.Identifiable) {
 	e := sdk.EventWorkflowAdd{
-		Workflow: w,
+		Workflow: w.WithoutSecrets(),
 	}
 	publishWorkflowEvent(ctx, e, projKey, w.Name, w.GetEventIntegration(), u)
 }
@@ -45,8 +45,8 @@ func PublishWorkflowAdd(ctx context.Context, projKey string, w sdk.Workflow, u s
 // PublishWorkflowUpdate publishes an event for the update of the given Workflow
 func PublishWorkflowUpdate(ctx context.Context, projKey string, w sdk.Workflow, oldw sdk.Workflow, u sdk.Identifiable) {
 	e := sdk.EventWorkflowUpdate{
-		NewWorkflow: w,
-		OldWorkflow: oldw,
+		NewWorkflow: w.WithoutSecrets(),
+		OldWorkflow: oldw.WithoutSecrets(),
 	}
 	publishWorkflowEvent(ctx, e, projKey, w.Name, w.GetEventIntegration(), u)
 }
@@ -54,7 +54,7 @@ func PublishWorkflowUpdate(ctx context.Context, projKey string, w sdk.Workflow, 
 // PublishWorkflowDelete publishes an event for the deletion of the given Workflow
 func PublishWorkflowDelete(ctx context.Context, projKey string, w sdk.Workflow, u sdk.Identifiable) {
 	e := sdk.EventWorkflowDelete{
-		Workflow: w,
+		Workflow: w.WithoutSecrets(),
 	}
 	publishWorkflowEvent(ctx, e, projKey, w.Name, w.GetEventIntegration(), u)
 }

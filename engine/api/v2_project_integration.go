@@ -156,7 +156,7 @@ func (api *API) putProjectV2IntegrationHandler() ([]service.RbacChecker, service
 			}
 
 			event_v2.PublishProjectIntegrationEvent(ctx, api.Cache, sdk.EventIntegrationUpdated, projectKey, projectIntegration, *u.AuthConsumerUser.AuthentifiedUser)
-			return service.WriteJSON(w, projectIntegration, http.StatusOK)
+			return service.WriteJSON(w, projectIntegration.WithoutSecrets(), http.StatusOK)
 		}
 }
 
