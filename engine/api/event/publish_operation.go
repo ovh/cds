@@ -11,7 +11,7 @@ import (
 
 // PublishOperation publish operation event.
 func PublishOperation(ctx context.Context, projectKey string, o sdk.Operation, u sdk.Identifiable) {
-	e := sdk.EventOperation{Operation: o}
+	e := sdk.EventOperation{Operation: o.WithoutSecrets()}
 
 	bts, _ := json.Marshal(e)
 	event := sdk.Event{

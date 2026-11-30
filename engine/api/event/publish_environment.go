@@ -31,7 +31,7 @@ func publishEnvironmentEvent(ctx context.Context, payload interface{}, key, envN
 // PublishEnvironmentAdd publishes an event for the creation of the given environment
 func PublishEnvironmentAdd(ctx context.Context, projKey string, env sdk.Environment, u sdk.Identifiable) {
 	e := sdk.EventEnvironmentAdd{
-		Environment: env,
+		Environment: env.WithoutSecrets(),
 	}
 	publishEnvironmentEvent(ctx, e, projKey, env.Name, u)
 }
@@ -53,11 +53,8 @@ func PublishEnvironmentDelete(ctx context.Context, projKey string, env sdk.Envir
 
 // PublishEnvironmentVariableAdd publishes an event when adding a new variable
 func PublishEnvironmentVariableAdd(ctx context.Context, projKey string, env sdk.Environment, v sdk.EnvironmentVariable, u sdk.Identifiable) {
-	if sdk.NeedPlaceholder(v.Type) {
-		v.Value = sdk.PasswordPlaceholder
-	}
 	e := sdk.EventEnvironmentVariableAdd{
-		Variable: v,
+		Variable: v.WithoutSecrets(),
 	}
 	publishEnvironmentEvent(ctx, e, projKey, env.Name, u)
 }
@@ -65,8 +62,8 @@ func PublishEnvironmentVariableAdd(ctx context.Context, projKey string, env sdk.
 // PublishEnvironmentVariableUpdate publishes an event when updating a variable
 func PublishEnvironmentVariableUpdate(ctx context.Context, projKey string, env sdk.Environment, v sdk.EnvironmentVariable, vOld sdk.EnvironmentVariable, u sdk.Identifiable) {
 	e := sdk.EventEnvironmentVariableUpdate{
-		OldVariable: vOld,
-		NewVariable: v,
+		OldVariable: vOld.WithoutSecrets(),
+		NewVariable: v.WithoutSecrets(),
 	}
 	publishEnvironmentEvent(ctx, e, projKey, env.Name, u)
 }
@@ -74,7 +71,7 @@ func PublishEnvironmentVariableUpdate(ctx context.Context, projKey string, env s
 // PublishEnvironmentVariableDelete publishes an event when deleting a new variable
 func PublishEnvironmentVariableDelete(ctx context.Context, projKey string, env sdk.Environment, v sdk.EnvironmentVariable, u sdk.Identifiable) {
 	e := sdk.EventEnvironmentVariableDelete{
-		Variable: v,
+		Variable: v.WithoutSecrets(),
 	}
 	publishEnvironmentEvent(ctx, e, projKey, env.Name, u)
 }
@@ -82,7 +79,7 @@ func PublishEnvironmentVariableDelete(ctx context.Context, projKey string, env s
 // PublishEnvironmentKeyAdd publishes an event when adding a key on the given environment
 func PublishEnvironmentKeyAdd(ctx context.Context, projKey string, env sdk.Environment, k sdk.EnvironmentKey, u sdk.Identifiable) {
 	e := sdk.EventEnvironmentKeyAdd{
-		Key: k,
+		Key: k.WithoutSecrets(),
 	}
 	publishEnvironmentEvent(ctx, e, projKey, env.Name, u)
 }
@@ -90,7 +87,7 @@ func PublishEnvironmentKeyAdd(ctx context.Context, projKey string, env sdk.Envir
 // PublishEnvironmentKeyDelete publishes an event when deleting a key on the given environment
 func PublishEnvironmentKeyDelete(ctx context.Context, projKey string, env sdk.Environment, k sdk.EnvironmentKey, u sdk.Identifiable) {
 	e := sdk.EventEnvironmentKeyDelete{
-		Key: k,
+		Key: k.WithoutSecrets(),
 	}
 	publishEnvironmentEvent(ctx, e, projKey, env.Name, u)
 }

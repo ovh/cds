@@ -1,7 +1,7 @@
 import { HttpClient, HttpHeaders, HttpParams } from "@angular/common/http";
-import { ChangeDetectionStrategy, ChangeDetectorRef, Component, inject, OnDestroy, OnInit, ViewChild } from "@angular/core";
+import { ChangeDetectionStrategy, ChangeDetectorRef, Component, HostListener, inject, OnDestroy, OnInit, ViewChild } from "@angular/core";
 import { NzMessageService } from "ng-zorro-antd/message";
-import { lastValueFrom, map, Subscription } from "rxjs";
+import { lastValueFrom, map, skip, Subscription } from "rxjs";
 import { Project } from "app/model/project.model";
 import { Store } from "@ngxs/store";
 import { ActivatedRoute, Router } from "@angular/router";
@@ -22,7 +22,7 @@ import { ProjectV2State } from "app/store/project-v2.state";
 import { Filter, FilterText } from "../../../shared/input/input-filter.component";
 import { Clipboard } from '@angular/cdk/clipboard';
 import { SearchService } from "app/service/search.service";
-import { RUN_SUMMARY_HEADERS, runInsertIndex } from "app/service/workflowv2/workflow.service";
+import { isRunBehind, RUN_SUMMARY_HEADERS, runInsertIndex } from "app/service/workflowv2/workflow.service";
 import { SearchResultType } from "app/model/search.model";
 import { DisplaySearchResult } from "app/views/search/search.component";
 import { WorkflowNameComponent } from "app/shared/workflow-name/workflow-name.component";
@@ -71,6 +71,7 @@ export class ProjectV2RunListComponent implements OnInit, OnDestroy {
 	searchName: string = '';
 	sort: string = ProjectV2RunListComponent.DEFAULT_SORT;
 	eventV2Subscription: Subscription;
+	connectedSubscription: Subscription;
 	animatedRuns: { [key: string]: boolean } = {};
 	matchingWorkflows: Array<DisplaySearchResult> = [];
 
@@ -103,6 +104,7 @@ export class ProjectV2RunListComponent implements OnInit, OnDestroy {
 		this.eventV2Subscription = this._store.select(EventV2State.last).subscribe((event) => {
 			if (!event || [EventV2Type.EventRunCrafted, EventV2Type.EventRunBuilding, EventV2Type.EventRunEnded, EventV2Type.EventRunRestart].indexOf(event.type) === -1) { return; }
 			const idx = this.runs.findIndex(run => run.id === event.workflow_run_id);
+			if (idx !== -1 && isRunBehind(this.runs[idx], event.payload)) { return; }
 			delete (this.animatedRuns[event.payload.id]);
 			this._cd.detectChanges();
 			if (idx !== -1) {
@@ -132,6 +134,22 @@ export class ProjectV2RunListComponent implements OnInit, OnDestroy {
 			this.animatedRuns[event.payload.id] = true;
 			this._cd.markForCheck();
 		});
+		// Events sent while the websocket was down are lost: read the list again when it opens. The
+		// first emission is the state at subscription, the list is being read anyway.
+		this.connectedSubscription = this._eventV2Service.connected$.pipe(skip(1)).subscribe(connected => {
+			if (connected) {
+				this.refresh();
+			}
+		});
+	}
+
+	// A tab left in the background has its websocket frames delayed, the list it shows cannot be trusted
+	// when the user comes back to it.
+	@HostListener('document:visibilitychange')
+	onVisibilityChange(): void {
+		if (document.visibilityState === 'visible') {
+			this.refresh();
+		}
 	}
 
 	changeFilter(v: string): void {
@@ -350,7 +368,8 @@ export class ProjectV2RunListComponent implements OnInit, OnDestroy {
 			nzSize: 'large',
 			nzBodyStyle: { 'padding': '0' }
 		});
-		drawerRef.afterClose.subscribe(data => { });
+		// The run started from the drawer is pushed by its events, unless they were lost.
+		drawerRef.afterClose.subscribe(() => this.refresh());
 	}
 
 	generateAnnotationQueryParams(annotation: { key: string, value: string }): any {

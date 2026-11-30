@@ -10,7 +10,7 @@ import (
 )
 
 func PublishIntegrationModelEvent(ctx context.Context, store cache.Store, eventType sdk.EventType, m sdk.IntegrationModel, u sdk.AuthentifiedUser) {
-	bts, _ := json.Marshal(m)
+	bts, _ := json.Marshal(m.WithoutSecrets())
 	e := sdk.IntegrationModelEvent{
 		GlobalEventV2: sdk.GlobalEventV2{
 			ID:        sdk.UUID(),
@@ -26,7 +26,7 @@ func PublishIntegrationModelEvent(ctx context.Context, store cache.Store, eventT
 }
 
 func PublishProjectIntegrationEvent(ctx context.Context, store cache.Store, eventType sdk.EventType, projectKey string, i sdk.ProjectIntegration, u sdk.AuthentifiedUser) {
-	bts, _ := json.Marshal(i)
+	bts, _ := json.Marshal(i.WithoutSecrets())
 	e := sdk.ProjectIntegrationEvent{
 		GlobalEventV2: sdk.GlobalEventV2{
 			ID:        sdk.UUID(),

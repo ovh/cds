@@ -10,7 +10,7 @@ import (
 )
 
 func PublishProjectVariableSetEvent(ctx context.Context, store cache.Store, eventType sdk.EventType, projectKey string, vs sdk.ProjectVariableSet, u sdk.AuthentifiedUser) {
-	bts, _ := json.Marshal(vs)
+	bts, _ := json.Marshal(vs.WithoutSecrets())
 	e := sdk.ProjectVariableSetEvent{
 		GlobalEventV2: sdk.GlobalEventV2{
 			ID:        sdk.UUID(),
@@ -29,7 +29,7 @@ func PublishProjectVariableSetEvent(ctx context.Context, store cache.Store, even
 }
 
 func PublishProjectVariableSetItemEvent(ctx context.Context, store cache.Store, eventType sdk.EventType, projectKey string, vsName string, item sdk.ProjectVariableSetItem, u sdk.AuthentifiedUser) {
-	bts, _ := json.Marshal(item)
+	bts, _ := json.Marshal(item.WithoutSecrets())
 	e := sdk.ProjectVariableSetItemEvent{
 		GlobalEventV2: sdk.GlobalEventV2{
 			ID:        sdk.UUID(),

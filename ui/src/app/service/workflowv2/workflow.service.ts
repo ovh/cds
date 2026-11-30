@@ -1,7 +1,7 @@
 import { inject, Injectable } from "@angular/core";
 import { HttpClient, HttpHeaders, HttpParams } from "@angular/common/http";
 import { Observable } from "rxjs";
-import { V2WorkflowRun, V2WorkflowRunJob, V2WorkflowRunTriggerJobsRequest, V2WorkflowRunManualRequest, V2WorkflowRunManualResponse, WorkflowRunInfo, WorkflowRunResult } from "../../../../libs/workflow-graph/src/lib/v2.workflow.run.model";
+import { V2WorkflowRun, V2WorkflowRunJob, V2WorkflowRunJobStatus, V2WorkflowRunTriggerJobsRequest, V2WorkflowRunManualRequest, V2WorkflowRunManualResponse, V2WorkflowRunStatus, WorkflowRunInfo, WorkflowRunResult } from "../../../../libs/workflow-graph/src/lib/v2.workflow.run.model";
 import { CDNLogLink, CDNLogLinks } from "app/model/cdn.model";
 
 /**
@@ -34,6 +34,55 @@ export function runInsertIndex(runs: Array<V2WorkflowRun>, run: V2WorkflowRun, s
 	}
 	// Past the last run shown, so it only belongs to this page while the page has room for it.
 	return runs.length < pageSize ? runs.length : -1;
+}
+
+/** Waiting in any form, building, ended: the statuses of a run job only move forward between these. */
+function runJobStage(status: string): number {
+	switch (status ?? '') {
+		case '':
+		case V2WorkflowRunJobStatus.Unknown:
+		case V2WorkflowRunJobStatus.Waiting:
+		case V2WorkflowRunJobStatus.Blocked:
+		case V2WorkflowRunJobStatus.Scheduling:
+			return 0;
+		case V2WorkflowRunJobStatus.Building:
+			return 1;
+		default:
+			return 2;
+	}
+}
+
+/** Crafting, going, ended: the statuses of an attempt of a run only move forward between these. */
+function runStage(status: string): number {
+	switch (status) {
+		case V2WorkflowRunStatus.Crafting:
+			return 0;
+		case V2WorkflowRunStatus.Blocked:
+		case V2WorkflowRunStatus.Building:
+			return 1;
+		default:
+			return 2;
+	}
+}
+
+/**
+ * Whether what was just received of a run job, by an event or a read, is an earlier state than the
+ * one held. Events are not ordered on the wire and a read can race with them: an update for the same
+ * or a later stage replaces what is held, an earlier one is dropped. A retry is another run job.
+ */
+export function isRunJobBehind(held: V2WorkflowRunJob, received: V2WorkflowRunJob): boolean {
+	return !!held && !!received && held.id === received.id && runJobStage(received.status) < runJobStage(held.status);
+}
+
+/** The same for a run, whose restart starts a new attempt over at its first stage. */
+export function isRunBehind(held: V2WorkflowRun, received: V2WorkflowRun): boolean {
+	if (!held || !received || held.id !== received.id) {
+		return false;
+	}
+	if (received.run_attempt !== held.run_attempt) {
+		return received.run_attempt < held.run_attempt;
+	}
+	return runStage(received.status) < runStage(held.status);
 }
 
 @Injectable()

@@ -118,7 +118,11 @@ func (c *websocketClientData) updateEventFilters(ctx context.Context, db gorp.Sq
 			if maxLevelPermission < sdk.PermissionRead {
 				return sdk.WithStack(sdk.ErrForbidden)
 			}
-		case sdk.WebsocketFilterTypeWorkflow, sdk.WebsocketFilterTypeAscodeEvent, sdk.WebsocketFilterTypeDryRunRetentionWorkflow:
+		case sdk.WebsocketFilterTypeWorkflow,
+			sdk.WebsocketFilterTypeWorkflowRun,
+			sdk.WebsocketFilterTypeWorkflowNodeRun,
+			sdk.WebsocketFilterTypeAscodeEvent,
+			sdk.WebsocketFilterTypeDryRunRetentionWorkflow:
 			if isMaintainer && !isHatcheryWithGroups {
 				continue
 			}

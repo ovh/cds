@@ -10,7 +10,7 @@ import (
 )
 
 func PublishProjectEvent(ctx context.Context, store cache.Store, eventType sdk.EventType, p sdk.Project, u sdk.AuthentifiedUser) {
-	bts, _ := json.Marshal(p)
+	bts, _ := json.Marshal(p.WithoutSecrets())
 	e := sdk.ProjectEvent{
 		GlobalEventV2: sdk.GlobalEventV2{
 			ID:        sdk.UUID(),

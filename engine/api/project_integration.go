@@ -142,7 +142,7 @@ func (api *API) putProjectIntegrationHandler() service.Handler {
 		event.PublishUpdateProjectIntegration(ctx, p, projectIntegration, ppDB, getUserConsumer(ctx))
 		event_v2.PublishProjectIntegrationEvent(ctx, api.Cache, sdk.EventIntegrationUpdated, p.Key, ppDB, *u.AuthConsumerUser.AuthentifiedUser)
 
-		return service.WriteJSON(w, projectIntegration, http.StatusOK)
+		return service.WriteJSON(w, projectIntegration.WithoutSecrets(), http.StatusOK)
 	}
 }
 

@@ -96,7 +96,15 @@ func (c *CommonClient) Send(m interface{}) (err error) {
 	return nil
 }
 
-func (c *CommonClient) Close() { c.isClosed.Set() }
+// Close marks the client closed and closes its connection. A client dropped by its server must not
+// stay connected: it would go on reading nothing, never knowing it should connect again. Closing the
+// connection also ends Listen, so its handler returns.
+func (c *CommonClient) Close() {
+	c.isClosed.Set()
+	if c.conn != nil {
+		_ = c.conn.Close()
+	}
+}
 
 func (c *CommonClient) Listen(ctx context.Context, gorts *sdk.GoRoutines) error {
 	ctx, cancel := context.WithCancel(ctx)

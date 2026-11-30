@@ -128,6 +128,11 @@ count only moves for a run that is new to the search.
 Only the first page follows the events. Further pages are left as they were read: a list showing one
 of them has nowhere to put a run arriving, and coming back to the first page reads it again.
 
+Events are not ordered on the wire: an event bringing a run at an earlier stage than the one displayed
+(crafting, going, ended, within the same attempt) is dropped. Events can also be lost, so the list is
+read again when the websocket opens again, when the tab becomes visible again, and when the drawer
+starting a new run is closed.
+
 ---
 
 ## 6 — Empty Results

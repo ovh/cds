@@ -10,7 +10,7 @@ import (
 )
 
 func PublishProjectNotificationEvent(ctx context.Context, store cache.Store, eventType sdk.EventType, projectKey string, notif sdk.ProjectNotification, u sdk.AuthentifiedUser) {
-	bts, _ := json.Marshal(notif)
+	bts, _ := json.Marshal(notif.WithoutSecrets())
 	e := sdk.NotificationEvent{
 		GlobalEventV2: sdk.GlobalEventV2{
 			ID:        sdk.UUID(),

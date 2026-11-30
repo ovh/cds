@@ -433,13 +433,21 @@ reads the run again whenever a job event names a job that its definition does no
 the graph is drawn again from the new definition, without closing the panel that is open.
 
 **Safety nets**, since an event can always be missed:
-- Events sent while the websocket was closed are lost: everything is read again when it opens.
+- Events sent while the websocket was closed are lost: everything is read again when it opens, the
+  runs of the sidebar included. The API closes the connection of a client too far behind what it was
+  sent, so that it opens again.
 - A background tab has its timers throttled and its frames delayed: everything is read again when it
-  becomes visible again.
+  becomes visible again, and the runs of the sidebar even once the run has ended.
 - While the run is active, a low-frequency refresh reads everything again.
-- Events are not ordered on the wire: an event older than the last one applied to the same subject is
-  dropped.
 - When the run ends, everything is read one last time.
+- Closing the drawer starting a new run reads the runs of the sidebar again.
+
+**Out of order.** Several API instances forward the events, so they are not ordered on the wire, and a
+read can race with them. A run job goes through three stages — waiting in any form, building, ended —
+and a run through three per attempt — crafting, going, ended. Whatever brings a run job or a run,
+an event or a read, replaces what is held when it is at the same or a later stage, and is dropped when
+it is at an earlier one: a job that ended is never shown building again. Among events at the same
+stage, one older than the last applied to the same subject is dropped.
 
 ---
 
