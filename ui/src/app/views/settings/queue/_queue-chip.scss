@@ -1,0 +1,38 @@
+@use '../../../shared/resource-viz/resource-viz' as viz;
+
+// Needs the viz tokens on the host.
+@mixin chip {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 10px;
+  border: 1px solid var(--viz-outline);
+  border-radius: 6px;
+  color: var(--viz-text);
+
+  ::ng-deep .ant-badge-status-text {
+    color: var(--viz-text);
+  }
+}
+
+@mixin chip-link {
+  @include chip;
+
+  // The link colour of ng-zorro would turn the figures blue on hover.
+  &:hover {
+    color: var(--viz-text);
+    background-color: var(--viz-hover);
+    border-color: var(--viz-focus);
+  }
+
+  @include viz.focus-ring;
+}
+
+@mixin chip-parts {
+  .count {
+    font-size: 16px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+}

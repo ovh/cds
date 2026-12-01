@@ -166,18 +166,53 @@ export class V2WorkflowRunJob {
     worker_name: string;
     hatchery_name: string;
     steps_status: { [key: string]: StepStatus };
+    /** @deprecated use initiator */
     user_id: string;
+    /** @deprecated use initiator */
     username: string;
+    initiator: V2Initiator;
     region: string;
     model_type: string;
+    model_osarch: string;
+    /** Worker model the job asks for, denormalized out of its definition to be filtered on. */
+    model: string;
     matrix: { [key: string]: string };
     gate_inputs: { [key: string]: any };
+    concurrency: V2RunConcurrency;
     retry: number;
 
     // UI infos for queue
     updating: boolean;
-    bookedBySummary: string;
-    requirementsSummary: string;
+}
+
+export class V2Initiator {
+    user_id: string;
+    user: V2InitiatorUser;
+    vcs: string;
+    vcs_username: string;
+    is_admin_with_mfa: boolean;
+
+    /** Name of whoever triggered the run: a CDS user, or a VCS user prefixed by its VCS server. */
+    static username(initiator: V2Initiator): string {
+        if (!initiator) { return ''; }
+        if (initiator.user_id) { return initiator.user?.username ?? ''; }
+        if (initiator.vcs && initiator.vcs_username) { return `${initiator.vcs}/${initiator.vcs_username}`; }
+        return '';
+    }
+}
+
+export class V2InitiatorUser {
+    username: string;
+    email: string;
+}
+
+export class V2RunConcurrency {
+    name: string;
+    scope: string;
+    order: string;
+    pool: number;
+    'cancel-in-progress': boolean;
+    if: string;
 }
 
 export enum V2WorkflowRunJobStatus {
@@ -190,8 +225,18 @@ export enum V2WorkflowRunJobStatus {
     Success = 'Success',
     Scheduling = 'Scheduling',
     Skipped = 'Skipped',
+    Retrying = 'Retrying',
     Unknown = 'Unknown'
 }
+
+/** Statuses of a job still occupying the queue, in the order they are gone through. */
+export const V2WorkflowRunJobQueuedStatuses = [
+    V2WorkflowRunJobStatus.Blocked,
+    V2WorkflowRunJobStatus.Waiting,
+    V2WorkflowRunJobStatus.Scheduling,
+    V2WorkflowRunJobStatus.Building,
+    V2WorkflowRunJobStatus.Retrying
+];
 
 export function V2WorkflowRunJobStatusIsTerminated(s: V2WorkflowRunJobStatus): boolean {
     switch (s) {
@@ -236,7 +281,8 @@ export class V2Job {
     stage: string;
     region: string;
     'continue-on-error': boolean;
-    'runs-on': string;
+    /** Either the worker model name alone, or the model with the flavor and memory it needs. */
+    'runs-on': string | V2JobRunsOn;
     strategy: V2JobStrategy;
     integrations: Array<string>;
     vars: Array<string>;
@@ -256,6 +302,12 @@ export class ActionStep {
 
 export class V2JobStrategy {
     matrix: { [key: string]: Array<string> };
+}
+
+export class V2JobRunsOn {
+    model: string;
+    memory: string;
+    flavor: string;
 }
 
 export class StepStatus {

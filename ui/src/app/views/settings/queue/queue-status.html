@@ -1,0 +1,30 @@
+<nz-tag [nzColor]="color" nz-popover
+  nzPopoverPlacement="right" nzPopoverOverlayClassName="queue-timing-card"
+  [nzPopoverTrigger]="states.length > 0 ? 'hover' : null" [nzPopoverContent]="cardTemplate">{{status}}</nz-tag>
+@if (summary) {
+  <span class="cds-sr-only">{{summary}}</span>
+}
+
+<ng-template #cardTemplate>
+  <div class="card">
+    <div class="card-total">In the queue for <b>{{total}}</b></div>
+    @for (state of states; track state.key) {
+      <div class="card-state">
+        <span class="card-name" [ngClass]="state.key">{{state.key}}</span>
+        <span class="card-gauge"><span [ngClass]="state.key" [style.width]="state.width"></span></span>
+        <span class="card-duration">{{state.duration}}</span>
+        <span class="card-share">{{state.share}}</span>
+      </div>
+    }
+    @if (knownDates.length > 0) {
+      <div class="card-dates">
+        @for (date of knownDates; track date.label) {
+          <div class="card-date">
+            <span class="card-date-label">{{date.label}}</span>
+            <span class="card-date-value">{{date.value | date: 'medium'}}</span>
+          </div>
+        }
+      </div>
+    }
+  </div>
+</ng-template>

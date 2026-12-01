@@ -207,8 +207,6 @@ export class WorkflowNodeJobRun {
     // UI infos for queue
     updating: boolean;
     mParameters: { [name: string]: string }
-    requirementsSummary: string;
-    bookedBySummary: string;
 }
 
 export class BookedBy {

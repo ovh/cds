@@ -1,0 +1,91 @@
+<div class="section-header">
+  <h3>Legacy jobs <span class="count">{{jobs.length}} queued</span></h3>
+  <app-queue-status-counts [legacy]="true" [stats]="stats" [search]="search"></app-queue-status-counts>
+</div>
+
+<form nz-form (ngSubmit)="submitForm()">
+  <nz-form-item>
+    <nz-form-control>
+      <app-input-filter placeholder="Search the legacy jobs, or narrow them with key:value filters"
+        [filterText]="filterText" [filters]="filters" (changeFilter)="changeFilter($event)"
+      (submit)="submitForm()"></app-input-filter>
+    </nz-form-control>
+  </nz-form-item>
+  <nz-form-item>
+    <nz-form-control>
+      <button nz-button nzType="primary" (click)="refresh($event)" title="Refresh the legacy jobs"
+      aria-label="Refresh the legacy jobs"><span nz-icon nzType="reload" aria-hidden="true"></span></button>
+    </nz-form-control>
+  </nz-form-item>
+</form>
+
+<!-- No pager, see job-queue.md §4. -->
+<div class="table-wrapper">
+  <nz-table #jobsTable [nzData]="jobs" nzSize="small" [nzLoading]="loading"
+    [nzFrontPagination]="false" [nzShowPagination]="false" [nzScroll]="scroll">
+    <thead>
+      <tr>
+        <th nzWidth="130px">Since</th>
+        <th nzWidth="120px">Status</th>
+        <th nzWidth="110px">Project</th>
+        <th nzWidth="320px">Job</th>
+        <th nzWidth="340px">Details</th>
+        <th nzWidth="110px" nzRight></th>
+      </tr>
+    </thead>
+    <tbody>
+      @for (job of jobsTable.data; track job.id) {
+        <tr>
+          <td>
+            <app-date-from-now [value]="job.queued"></app-date-from-now>
+          </td>
+          <td>
+            <app-queue-status [status]="job.status" [color]="statusColor(job.status)"
+            [phases]="phases(job)" [dates]="dates(job)"></app-queue-status>
+          </td>
+          <td>
+            <app-searchable [fixed]="true" [link]="[]" [params]="filterParams('project', job.mParameters['cds.project'])"
+              paramsHandling="merge" [title]="'Filter on the project ' + job.mParameters['cds.project']">
+              <span>{{job.mParameters['cds.project']}}</span>
+            </app-searchable>
+          </td>
+          <td>
+            <a [href]="job.mParameters['cds.ui.pipeline.run']"
+              [title]="job.mParameters['cds.workflow'] + ' #' + job.mParameters['cds.run.number']">
+              <app-workflow-name [name]="job.mParameters['cds.workflow']"
+              [suffix]="'#'+job.mParameters['cds.run.number']"></app-workflow-name>
+            </a>
+            <div class="job-name">{{job.mParameters['cds.node']}} / {{job.mParameters['cds.job']}}</div>
+            <div class="job-id"><span nz-typography nzCopyable [nzCopyTooltips]="null"
+            nzContent="{{job.id}}" title="Job id"></span></div>
+          </td>
+          <td>
+            <dl class="details">
+              @for (detail of details(job); track $index) {
+                <div class="detail">
+                  <dt>{{detail.key}}:</dt>
+                  <dd [title]="detail.value">
+                    @if (detail.filterKey) {
+                      <app-searchable [fixed]="true" [link]="[]" [params]="filterParams(detail.filterKey, detail.value)"
+                        paramsHandling="merge" [title]="'Filter on ' + detail.key + ' ' + detail.value">
+                        <span>{{detail.display || detail.value}}</span>
+                      </app-searchable>
+                    } @else {
+                      {{detail.display || detail.value}}
+                    }
+                  </dd>
+                </div>
+              }
+            </dl>
+          </td>
+          <td nzRight nzAlign="right">
+            <button nz-button nzDanger nzType="primary" nzSize="small" [nzLoading]="job.updating"
+            [disabled]="job.updating" (click)="stopJob(job)">Stop node</button>
+          </td>
+        </tr>
+      }
+    </tbody>
+  </nz-table>
+</div>
+
+<app-queue-stats heading="Legacy stats" [stats]="stats" [paramsFor]="filterParamsFor"></app-queue-stats>

@@ -1,0 +1,33 @@
+@mixin light {
+  --viz-text: rgba(0, 0, 0, 0.85);
+  // The ng-zorro secondary text (0.45) is below 4.5:1 on white.
+  --viz-text-secondary: rgba(0, 0, 0, 0.65);
+  --viz-focus: #1677ff;
+  --viz-outline: #d9d9d9;
+  --viz-hover: rgba(0, 0, 0, 0.03);
+}
+
+@mixin night {
+  --viz-text: rgba(255, 255, 255, 0.85);
+  --viz-text-secondary: rgba(255, 255, 255, 0.65);
+  --viz-focus: #3c9ae8;
+  --viz-outline: #434343;
+  --viz-hover: rgba(255, 255, 255, 0.04);
+}
+
+@mixin host-tokens {
+  :host {
+    @include light;
+  }
+
+  :host-context(.night) {
+    @include night;
+  }
+}
+
+@mixin focus-ring {
+  &:focus-visible {
+    outline: 2px solid var(--viz-focus);
+    outline-offset: 2px;
+  }
+}

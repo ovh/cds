@@ -1,27 +1,14 @@
 import { ChangeDetectionStrategy, ChangeDetectorRef, Component, inject, OnDestroy, OnInit } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { Store } from '@ngxs/store';
-import { EventType } from 'app/model/event.model';
-import { PipelineStatus } from 'app/model/pipeline.model';
-import { AuthSummary } from 'app/model/user.model';
-import { WorkflowNodeJobRun } from 'app/model/workflow.run.model';
-import { QueueService } from 'app/service/queue/queue.service';
-import { V2WorkflowRunService } from 'app/service/services.module';
-import { WorkflowRunService } from 'app/service/workflow/run/workflow.run.service';
 import { PathItem } from 'app/shared/breadcrumb/breadcrumb.component';
 import { AutoUnsubscribe } from 'app/shared/decorator/autoUnsubscribe';
-import { ErrorUtils } from 'app/shared/error.utils';
-import { ToastService } from 'app/shared/toast/ToastService';
+import { FilterText } from 'app/shared/input/input-filter.component';
 import { AuthenticationState } from 'app/store/authentication.state';
-import { EventState } from 'app/store/event.state';
-import moment from 'moment';
-import { NzMessageService } from 'ng-zorro-antd/message';
-import { NzTableQueryParams, NzTableFilterList } from 'ng-zorro-antd/table';
-import { lastValueFrom, Subscription } from 'rxjs';
-import { V2WorkflowRunJob, V2WorkflowRunJobStatus } from '../../../../../libs/workflow-graph/src/lib/v2.workflow.run.model';
-import { EventV2State } from 'app/store/event-v2.state';
-import Debounce from 'app/shared/decorator/debounce';
+import { Subscription } from 'rxjs';
+import { QueueSearch } from './queue-search';
 
+/** Owns the URL only, each queue owns the rest, see job-queue.md §1.2. */
 @Component({
     standalone: false,
     selector: 'app-queue',
@@ -31,281 +18,109 @@ import Debounce from 'app/shared/decorator/debounce';
 })
 @AutoUnsubscribe()
 export class QueueComponent implements OnInit, OnDestroy {
-    eventV1Subscription: Subscription;
-    eventV2Subscription: Subscription;
-    currentAuthSummary: AuthSummary;
+    static readonly LEGACY_PREFIX = 'legacy-';
 
-    loading = {
-        v1: true,
-        v2: true
-    };
+    static readonly PAGE_PARAM = 'page';
+
+    static readonly DEFAULT_FILTER_TEXT = 'status:Waiting status:Scheduling';
+    static readonly DEFAULT_LEGACY_FILTER_TEXT = 'status:Waiting';
+
+    queryParamsSubscription: Subscription;
 
     path: Array<PathItem>;
 
-    jobsV1: Array<WorkflowNodeJobRun> = [];
-    jobsV2: Array<V2WorkflowRunJob> = [];
-    jobsV2totalCount = 0;
-    pageIndexV1: number = 1;
-    pageIndexV2: number = 1;
-    statusFiltersV1: Array<string> = [];
-    statusFiltersV2: Array<string> = [];
-    paramsV1: NzTableQueryParams;
-    paramsV2: NzTableQueryParams;
-    statusFilterListV1: NzTableFilterList = [];
-    statusFilterListV2: NzTableFilterList = [];
+    search: QueueSearch = new QueueSearch(QueueComponent.DEFAULT_FILTER_TEXT);
+    searchLegacy: QueueSearch = new QueueSearch(
+        QueueComponent.DEFAULT_LEGACY_FILTER_TEXT, QueueComponent.LEGACY_PREFIX);
+    pageIndex: number = 1;
+
+    seesAll = false;
+
+    /** Defaults apply on first open only: an emptied search means every status, see job-queue.md §2.5. */
+    private opened = false;
 
     private _activatedRoute = inject(ActivatedRoute);
     private _cd = inject(ChangeDetectorRef);
-    private _messageService = inject(NzMessageService);
-    private _queueService = inject(QueueService);
     private _router = inject(Router);
     private _store = inject(Store);
-    private _toast = inject(ToastService);
-    private _wfRunService = inject(WorkflowRunService);
-    private _workflowService = inject(V2WorkflowRunService);
 
     constructor() {
-        this.currentAuthSummary = this._store.selectSnapshot(AuthenticationState.summary);
-
+        // Mirrors the API rule, see job-queue.md §3.
+        this.seesAll = !!this._store.selectSnapshot(AuthenticationState.summary)?.isMaintainer();
         this.path = [<PathItem>{
             translate: 'common_settings'
         }, <PathItem>{
             text: 'Current CDS jobs queue'
         }];
-
-        const initialStatusV1 = this._activatedRoute.snapshot.queryParamMap.getAll("statusV1");
-        this.statusFilterListV1 = [
-            { text: PipelineStatus.WAITING, value: PipelineStatus.WAITING, byDefault: true },
-            { text: PipelineStatus.BUILDING, value: PipelineStatus.BUILDING }
-        ].map(f => ({
-            ...f,
-            byDefault: initialStatusV1.length > 0 ? initialStatusV1.indexOf(f.value) != -1 : f.byDefault
-        }));
-
-        const initialStatusV2 = this._activatedRoute.snapshot.queryParamMap.getAll("statusV2");
-        this.statusFilterListV2 = [
-            { text: V2WorkflowRunJobStatus.Waiting, value: V2WorkflowRunJobStatus.Waiting, byDefault: true },
-            { text: V2WorkflowRunJobStatus.Scheduling, value: V2WorkflowRunJobStatus.Scheduling, byDefault: true },
-            { text: V2WorkflowRunJobStatus.Building, value: V2WorkflowRunJobStatus.Building }
-        ].map(f => ({
-            ...f,
-            byDefault: initialStatusV2.length > 0 ? initialStatusV2.indexOf(f.value) != -1 : f.byDefault
-        }));
     }
 
     ngOnDestroy(): void { } // Should be set to use @AutoUnsubscribe with AOT
 
     ngOnInit(): void {
-        this.eventV1Subscription = this._store.select(EventState.last).subscribe(e => {
-            if (!e || e.type_event !== EventType.RUN_WORKFLOW_JOB) {
-                return;
-            }
-            let jobID = e.payload['id'];
-            if (e.status === PipelineStatus.WAITING || e.status === PipelineStatus.BUILDING) {
-                try {
-                    this._queueService.getJobInfos(jobID).subscribe(job => { this.appendOrUpdateJobV1(job); });
-                } catch (e) {
-                    this.removeJobV1(jobID);
+        this.queryParamsSubscription = this._activatedRoute.queryParams.subscribe(values => {
+            this.pageIndex = QueueComponent.pageIndex(values);
+
+            const text = QueueComponent.searchText(values, '');
+            const legacyText = QueueComponent.searchText(values, QueueComponent.LEGACY_PREFIX);
+            this.search = new QueueSearch(
+                !this.opened && text === '' ? QueueComponent.DEFAULT_FILTER_TEXT : text);
+            this.searchLegacy = new QueueSearch(
+                !this.opened && legacyText === '' ? QueueComponent.DEFAULT_LEGACY_FILTER_TEXT : legacyText,
+                QueueComponent.LEGACY_PREFIX);
+            this.opened = true;
+
+            this._cd.markForCheck();
+        });
+    }
+
+    static searchText(values: { [key: string]: any }, prefix: string): string {
+        const mine: { [key: string]: any } = {};
+        Object.keys(values ?? {}).forEach(key => {
+            if (prefix === '') {
+                // The unprefixed search takes every param that belongs to no other one.
+                if (key.indexOf(QueueComponent.LEGACY_PREFIX) === 0) {
+                    return;
                 }
-            } else {
-                this.removeJobV1(jobID);
-            }
-            this._cd.markForCheck();
-        });
-
-        this.eventV2Subscription = this._store.select(EventV2State.last).subscribe(e => {
-            if (!e || e.type.indexOf('RunJob') === -1) {
+            } else if (key.indexOf(prefix) !== 0) {
                 return;
             }
-            let jobID = e.payload['id'];
-            if (e.status === V2WorkflowRunJobStatus.Waiting || e.status === V2WorkflowRunJobStatus.Scheduling || e.status === V2WorkflowRunJobStatus.Building) {
-                this.appendOrUpdateJobV2(e.payload as V2WorkflowRunJob);
-            } else {
-                this.removeJobV2(jobID);
+            const name = key.substring(prefix.length);
+            if (name !== QueueComponent.PAGE_PARAM) {
+                mine[name] = values[key];
             }
-            this._cd.markForCheck();
-            this.loadJobsV2TotalCount();
         });
-
-        this._activatedRoute.queryParamMap.subscribe(q => {
-            this.pageIndexV1 = q.get('pageV1') ? parseInt(q.get('pageV1'), 10) : 1;
-            this.statusFiltersV1 = q.getAll('statusV1') ?? [];
-            this.pageIndexV2 = q.get('pageV2') ? parseInt(q.get('pageV2'), 10) : 1;
-            this.statusFiltersV2 = q.getAll('statusV2') ?? [];
-            this.loadJobsV1();
-            this.loadJobsV2();
-        });
+        return FilterText.fromQueryParams(mine);
     }
 
-    async loadJobsV1() {
-        this.loading.v1 = true;
-        this._cd.markForCheck();
-
-        try {
-            const resp = await lastValueFrom(this._queueService.getWorkflows(this.statusFiltersV1));
-            this.jobsV1 = resp.map(this.mapJobV1).sort(this.sortJobsV1);
-        } catch (e) {
-            this._messageService.error(`Unable to list workflow run jobs: ${ErrorUtils.print(e)}`, { nzDuration: 2000 });
-        }
-
-        this.loading.v1 = false;
-        this._cd.markForCheck();
+    static pageIndex(values: { [key: string]: any }): number {
+        const value = values[QueueComponent.PAGE_PARAM];
+        return value ? parseInt(value, 10) : 1;
     }
 
-    async loadJobsV2() {
-        this.loading.v2 = true;
-        this._cd.markForCheck();
-
-        try {
-            let offset = (this.pageIndexV2 - 1) * 100;
-            const resp = await lastValueFrom(this._queueService.getV2Jobs(this.statusFiltersV2, offset, 100));
-            this.jobsV2totalCount = parseInt(resp.headers.get('X-Total-Count'), 10);
-            this.jobsV2 = resp.body.map(this.mapJobV2);
-        } catch (e) {
-            this._messageService.error(`Unable to list workflow run jobs: ${ErrorUtils.print(e)}`, { nzDuration: 2000 });
-        }
-
-        this.loading.v2 = false;
-        this._cd.markForCheck();
-    }
-
-    @Debounce(500)
-    async loadJobsV2TotalCount() {
-        try {
-            const resp = await lastValueFrom(this._queueService.getV2Jobs(this.statusFiltersV2, 0, 1));
-            this.jobsV2totalCount = parseInt(resp.headers.get('X-Total-Count'), 10);
-            this._cd.markForCheck();
-        } catch (e) { }
-    }
-
-    async stopJobV1(job: WorkflowNodeJobRun) {
-        job.updating = true;
-        this.appendOrUpdateJobV1(job);
-        this._cd.markForCheck();
-
-        try {
-            await lastValueFrom(this._wfRunService.stopNodeRun(job.mParameters['cds.project'], job.mParameters['cds.workflow'],
-                parseInt(job.mParameters['cds.run.number'], 10), parseInt(job.mParameters['cds.node.id'], 10)
-            ));
-            this._toast.success('', 'Job stopped');
-        } catch (e) {
-            this._messageService.error(`Unable to stop workflow run job: ${ErrorUtils.print(e)}`, { nzDuration: 2000 });
-        }
-    }
-
-    async stopJobV2(job: V2WorkflowRunJob) {
-        job.updating = true;
-        this.appendOrUpdateJobV2(job);
-        this._cd.markForCheck();
-
-        try {
-            await lastValueFrom(this._workflowService.stopJob(job.project_key, job.workflow_run_id, job.id));
-            this._toast.success('', 'Job stopped');
-        } catch (e) {
-            this._messageService.error(`Unable to stop workflow run job: ${ErrorUtils.print(e)}`, { nzDuration: 2000 });
-        }
-    }
-
-    pageIndexV1Change(index: number): void {
-        this.pageIndexV1 = index;
-        this._cd.markForCheck();
+    searchChange(text: string): void {
+        this.search = new QueueSearch(text);
+        this.pageIndex = 1;
         this.saveSearchInQueryParams();
     }
 
-    pageIndexV2Change(index: number): void {
-        this.pageIndexV2 = index;
-        this._cd.markForCheck();
+    searchLegacyChange(text: string): void {
+        this.searchLegacy = new QueueSearch(text, QueueComponent.LEGACY_PREFIX);
         this.saveSearchInQueryParams();
     }
 
-    onQueryParamsV1Change(params: NzTableQueryParams): void {
-        this.paramsV1 = params;
+    pageIndexChange(index: number): void {
+        this.pageIndex = index;
         this.saveSearchInQueryParams();
     }
 
-    onQueryParamsV2Change(params: NzTableQueryParams): void {
-        this.paramsV2 = params;
-        this.saveSearchInQueryParams();
-    }
-
-    saveSearchInQueryParams() {
-        let queryParams = {};
-        if (this.pageIndexV1 > 1) {
-            queryParams['pageV1'] = this.pageIndexV1;
-        }
-        if (this.pageIndexV2 > 1) {
-            queryParams['pageV2'] = this.pageIndexV2;
-        }
-        if (this.paramsV1) {
-            this.paramsV1.filter.forEach(f => { queryParams[f.key] = f.value });
-        }
-        if (this.paramsV2) {
-            this.paramsV2.filter.forEach(f => { queryParams[f.key] = f.value });
+    saveSearchInQueryParams(): void {
+        const queryParams = { ...this.search.queryParams(), ...this.searchLegacy.queryParams() };
+        if (this.pageIndex > 1) {
+            queryParams[QueueComponent.PAGE_PARAM] = this.pageIndex;
         }
         this._router.navigate([], {
             relativeTo: this._activatedRoute,
             queryParams
         });
     }
-
-    appendOrUpdateJobV1(job: WorkflowNodeJobRun) {
-        this.jobsV1 = this.jobsV1.filter(j => j.id !== job.id).concat(this.mapJobV1(job)).sort(this.sortJobsV1);
-    }
-
-    appendOrUpdateJobV2(job: V2WorkflowRunJob) {
-        this.jobsV2 = this.jobsV2.filter(j => j.id !== job.id).concat(this.mapJobV2(job)).filter(this.filterJobsV2.bind(this)).sort(this.sortJobsV2).slice(0, 100);
-    }
-
-    removeJobV1(jobID: number) {
-        this.jobsV1 = this.jobsV1.filter(j => j.id !== jobID);
-    }
-
-    removeJobV2(jobID: string) {
-        this.jobsV2 = this.jobsV2.filter(j => j.id !== jobID);
-    }
-
-    mapJobV1(job: WorkflowNodeJobRun): WorkflowNodeJobRun {
-        let bookedBySummary = '';
-        if (job.status === PipelineStatus.BUILDING) {
-            bookedBySummary = `${job.hatchery_name}/${job.job.worker_name}`;
-        } else if (job?.bookedby?.name) {
-            bookedBySummary = job.bookedby.name;
-        }
-        let requirementsSummary = '';
-        if (job.job && job.job.action && job.job.action.requirements) {
-            requirementsSummary = job.job.action.requirements.map(req => `${req.type}: ${req.value}`).join('\n');
-        }
-        return {
-            ...job,
-            bookedBySummary,
-            requirementsSummary,
-            mParameters: job.parameters.reduce((params, param) => {
-                params[param.name] = param.value;
-                return params;
-            }, {})
-        };
-    }
-
-    mapJobV2(job: V2WorkflowRunJob): V2WorkflowRunJob {
-        let bookedBySummary = '';
-        if (job.status === V2WorkflowRunJobStatus.Building) {
-            bookedBySummary = `${job.hatchery_name}/${job.worker_name}`;
-        } else if (job.status === V2WorkflowRunJobStatus.Scheduling) {
-            bookedBySummary = `${job.hatchery_name}`;
-        }
-        let requirementsSummary = `region: ${job.region}\ntype: ${job.model_type}\nruns-on: ${job.job['runs-on']}`;
-        return {
-            ...job,
-            bookedBySummary,
-            requirementsSummary
-        };
-    }
-
-    sortJobsV1(a: WorkflowNodeJobRun, b: WorkflowNodeJobRun) { return moment(a.queued).isBefore(moment(b.queued)) ? -1 : 1; }
-
-    sortJobsV2(a: V2WorkflowRunJob, b: V2WorkflowRunJob) { return moment(a.queued).isBefore(moment(b.queued)) ? -1 : 1; }
-
-    filterJobsV1(statuses: string[], job: WorkflowNodeJobRun) { return !!statuses.find(s => s === job.status); }
-
-    filterJobsV2(job: V2WorkflowRunJob) { return this.statusFiltersV2.find(s => s === job.status); }
 }
