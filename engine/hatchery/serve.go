@@ -35,6 +35,38 @@ type Common struct {
 	mapServiceNextLineNumberMutex sync.Mutex
 	mapServiceNextLineNumber      map[string]int64
 	mapPendingWorkerCreation      *sdk.HatcheryPendingWorkerCreation
+	limitsReached                 hatchery.LimitsReached
+	capacityHatchery              hatchery.InterfaceWithModels
+}
+
+// RecordLimitReached keeps the limit until the next capacity report, see job-resource-report.md §1.
+func (c *Common) RecordLimitReached(limit string) {
+	c.limitsReached.Add(limit)
+}
+
+// sendCapacity is called by the heartbeat, which starts once the hatchery is initialized.
+func (c *Common) sendCapacity(ctx context.Context) {
+	h := c.capacityHatchery
+	if h == nil || c.Clientv2 == nil {
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	capacity, err := hatchery.Capacity(ctx, h)
+	if err != nil {
+		log.Warn(ctx, "%s> unable to compute capacity: %v", c.Name(), err)
+		return
+	}
+	limits := c.limitsReached.List()
+	if len(limits) > 0 {
+		capacity.LimitReached = limits
+	}
+	if err := c.Clientv2.HatcheryCapacity(ctx, capacity); err != nil {
+		log.Warn(ctx, "%s> unable to send capacity: %v", c.Name(), err)
+		return
+	}
+	c.limitsReached.Remove(limits)
 }
 
 func (c *Common) MaxHeartbeat() int {
@@ -246,6 +278,7 @@ func (c *Common) SigninV2(ctx context.Context, clientConfig cdsclient.ServiceCon
 }
 
 func (c *Common) Init(ctx context.Context, h hatchery.Interface) error {
+	c.capacityHatchery, _ = h.(hatchery.InterfaceWithModels)
 	c.CDNConfig.HTTPURL = h.Configuration().CDN.URL
 	c.CDNConfig.TCPURL = h.Configuration().CDN.TCP.URL
 	c.CDNConfig.TCPURLEnableTLS = h.Configuration().CDN.TCP.EnableTLS
@@ -501,6 +534,7 @@ func (c *Common) HeartbeatV2(ctx context.Context, status func(ctx context.Contex
 			return nil
 		}
 		heartbeatFailures = 0
+		c.sendCapacity(ctx)
 		return nil
 	}
 

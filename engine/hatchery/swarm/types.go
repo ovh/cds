@@ -4,8 +4,6 @@ import (
 	"sync/atomic"
 
 	docker "github.com/moby/moby/client"
-	"go.opencensus.io/stats"
-	"go.opencensus.io/stats/view"
 
 	hatcheryCommon "github.com/ovh/cds/engine/hatchery"
 	"github.com/ovh/cds/engine/service"
@@ -32,6 +30,8 @@ type HatcheryConfiguration struct {
 
 	// DefaultMemory Worker default memory
 	DefaultMemory int `mapstructure:"defaultMemory" toml:"defaultMemory" default:"1024" commented:"false" comment:"Worker default memory in Mo" json:"defaultMemory"`
+	// DefaultCPU CPU limit of the worker containers
+	DefaultCPU float64 `mapstructure:"defaultCPU" toml:"defaultCPU" default:"0" commented:"true" comment:"CPU limit of the worker containers, in cores (e.g. 2 or 0.5). 0 sets no limit: a worker uses the CPU left free on its docker engine" json:"defaultCPU"`
 	// RegisterMemory Memory allocated to containers spawned to register a worker model
 	RegisterMemory    int  `mapstructure:"registerMemory" toml:"registerMemory" default:"128" commented:"true" comment:"Memory in Mo allocated to containers spawned to register a worker model" json:"registerMemory"`
 	DisableMemorySwap bool `mapstructure:"disableMemorySwap" toml:"disableMemorySwap" default:"false" commented:"true" comment:"Set to true to disable memory swap" json:"disableMemorySwap"`
@@ -49,8 +49,6 @@ type HatcheryConfiguration struct {
 
 	RegistryCredentials []RegistryCredential `mapstructure:"registryCredentials" toml:"registryCredentials" commented:"true" comment:"List of Docker registry credentials" json:"-"`
 
-	WorkerMetricsRefreshDelay int64 `toml:"workerMetricsRefreshDelay" json:"workerMetricsRefreshDelay" commented:"true" comment:"Interval to compute worker metrics (in seconds), set to 0 will disable worker metrics."`
-
 	ExcludedBinariesRequirement []string `mapstructure:"excludedBinariesRequirement" toml:"excludedBinariesRequirement" default:"" commented:"true" comment:"If a job don't have any model requirement, check if there is no excluded binaries" json:"excludedBinariesRequirement"`
 }
 
@@ -59,16 +57,6 @@ type HatcherySwarm struct {
 	hatcheryCommon.Common
 	Config        HatcheryConfiguration
 	dockerClients map[string]*dockerClient
-	workerMetrics struct {
-		CPU               *stats.Float64Measure
-		CPURequest        *stats.Float64Measure
-		Memory            *stats.Int64Measure
-		MemoryRequest     *stats.Int64Measure
-		CPUView           *view.View
-		CPURequestView    *view.View
-		MemoryView        *view.View
-		MemoryRequestView *view.View
-	}
 }
 
 type dockerClient struct {
@@ -95,15 +83,4 @@ type RegistryCredential struct {
 	Domain   string `mapstructure:"domain" default:"docker.io" commented:"true" toml:"domain" json:"-"`
 	Username string `mapstructure:"username" commented:"true" toml:"username" json:"-"`
 	Password string `mapstructure:"password" commented:"true" toml:"password" json:"-"`
-}
-
-type WorkerMetricsResource struct {
-	WorkerName    string
-	JobID         int64
-	Node          string
-	Name          string
-	CPU           float64
-	CPURequest    float64
-	Memory        int64
-	MemoryRequest int64
 }

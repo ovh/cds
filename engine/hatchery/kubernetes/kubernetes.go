@@ -35,6 +35,8 @@ func New() *HatcheryKubernetes {
 }
 
 var _ hatchery.InterfaceWithModels = new(HatcheryKubernetes)
+var _ hatchery.InterfaceWithCapacity = new(HatcheryKubernetes)
+var _ hatchery.InterfaceWithLimitsReached = new(HatcheryKubernetes)
 
 // InitHatchery register local hatchery with its worker model
 func (h *HatcheryKubernetes) InitHatchery(ctx context.Context) error {
@@ -510,8 +512,14 @@ func (h *HatcheryKubernetes) SpawnWorker(ctx context.Context, spawnArgs hatchery
 	}
 
 	_, err = h.kubeClient.PodCreate(ctx, h.Config.Namespace, &podSchema, metav1.CreateOptions{})
+	if err != nil {
+		if strings.Contains(err.Error(), "exceeded quota") {
+			hatchery.RecordLimitReached(h, sdk.HatcheryLimitProvider)
+		}
+		return sdk.WithStack(err)
+	}
 	log.Debug(ctx, "hatchery> kubernetes> SpawnWorker> %s > Pod created", spawnArgs.WorkerName)
-	return sdk.WithStack(err)
+	return nil
 }
 
 func (h *HatcheryKubernetes) SpawnWorkerService(ctx context.Context, spawnArgs hatchery.SpawnArguments, podSchema *apiv1.Pod, nService int, sName string, service sdk.V2JobService) (apiv1.Container, error) {

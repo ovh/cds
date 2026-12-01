@@ -2,17 +2,23 @@
   --viz-text: rgba(0, 0, 0, 0.85);
   // The ng-zorro secondary text (0.45) is below 4.5:1 on white.
   --viz-text-secondary: rgba(0, 0, 0, 0.65);
+  --viz-alert-text: #cf1322;
   --viz-focus: #1677ff;
   --viz-outline: #d9d9d9;
   --viz-hover: rgba(0, 0, 0, 0.03);
+
+  --viz-declining: #c98500;
 }
 
 @mixin night {
   --viz-text: rgba(255, 255, 255, 0.85);
   --viz-text-secondary: rgba(255, 255, 255, 0.65);
+  --viz-alert-text: #ff7875;
   --viz-focus: #3c9ae8;
   --viz-outline: #434343;
   --viz-hover: rgba(255, 255, 255, 0.04);
+
+  --viz-declining: #c98500;
 }
 
 @mixin host-tokens {
@@ -22,6 +28,17 @@
 
   :host-context(.night) {
     @include night;
+  }
+}
+
+// ng-zorro secondary texts (0.45 opacity) fall below 4.5:1 in both themes.
+@mixin readable-secondary-texts {
+  :host ::ng-deep {
+    .ant-statistic-title,
+    .ant-typography.ant-typography-secondary,
+    .ant-empty-description {
+      color: var(--viz-text-secondary);
+    }
   }
 }
 

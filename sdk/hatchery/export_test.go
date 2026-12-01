@@ -15,3 +15,5 @@ func CanRunJobWithModelV2ForTest(ctx context.Context, h InterfaceWithModels, req
 		requirements: requirements,
 	}, workerModelV2)
 }
+
+var CheckCapacities = checkCapacities

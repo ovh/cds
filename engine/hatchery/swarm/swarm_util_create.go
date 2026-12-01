@@ -47,7 +47,9 @@ type containerArgs struct {
 	labels                             map[string]string
 	memory                             int64
 	memorySwap                         int64
-	entryPoint                         strslice.StrSlice
+	// cpu is in cores, 0 meaning no limit.
+	cpu        float64
+	entryPoint strslice.StrSlice
 }
 
 // shortcut to create+start(=run) a container
@@ -59,11 +61,8 @@ func (h *HatcherySwarm) createAndStartContainer(ctx context.Context, dockerClien
 	ctx, end := telemetry.Span(ctx, "swarm.createAndStartContainer", telemetry.Tag(telemetry.TagWorker, cArgs.name))
 	defer end()
 
-	//Memory is set to 1GB by default
-	if cArgs.memory <= 4 {
-		cArgs.memory = 1024
-	}
-	log.Info(ctx, "create container %s on %s from %s (memory=%dMB)", cArgs.name, dockerClient.name, cArgs.image, cArgs.memory)
+	cArgs.memory = containerMemoryMB(cArgs.memory)
+	log.Info(ctx, "create container %s on %s from %s (memory=%dMB, cpu=%v)", cArgs.name, dockerClient.name, cArgs.image, cArgs.memory, cArgs.cpu)
 
 	var exposedPorts nat.PortSet
 
@@ -84,6 +83,9 @@ func (h *HatcherySwarm) createAndStartContainer(ctx context.Context, dockerClien
 	hostConfig.Resources = container.Resources{
 		Memory:     cArgs.memory * 1024 * 1024, //from MB to B
 		MemorySwap: cArgs.memorySwap,
+	}
+	if cArgs.cpu > 0 {
+		hostConfig.Resources.NanoCPUs = int64(cArgs.cpu * 1e9)
 	}
 	if len(h.Config.ExtraHosts) > 0 {
 		hostConfig.ExtraHosts = h.Config.ExtraHosts

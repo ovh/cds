@@ -31,6 +31,8 @@ func New() *HatcheryVSphere {
 }
 
 var _ hatchery.InterfaceWithModels = new(HatcheryVSphere)
+var _ hatchery.InterfaceWithCapacity = new(HatcheryVSphere)
+var _ hatchery.InterfaceWithLimitsReached = new(HatcheryVSphere)
 
 // Init cdsclient config.
 func (h *HatcheryVSphere) Init(config interface{}) (cdsclient.ServiceConfig, error) {
@@ -283,6 +285,7 @@ func (h *HatcheryVSphere) CanAllocateResources(ctx context.Context, model sdk.Wo
 		// Graceful degradation: continue to static limits if Resource Pool check fails
 	} else if !canFit {
 		log.Info(ctx, "CanAllocateResources> Resource Pool capacity insufficient for %d vCPUs, %d MB", nextCPUs, nextMemoryMB)
+		hatchery.RecordLimitReached(h, sdk.HatcheryLimitProvider)
 		return false, nil
 	}
 
@@ -294,6 +297,7 @@ func (h *HatcheryVSphere) CanAllocateResources(ctx context.Context, model sdk.Wo
 		if usedCPUs+nextCPUs > h.Config.MaxCPUs {
 			log.Info(ctx, "CanAllocateResources> CPU limit reached: %d + %d > %d",
 				usedCPUs, nextCPUs, h.Config.MaxCPUs)
+			hatchery.RecordLimitReached(h, sdk.HatcheryLimitVCPU)
 			return false, nil
 		}
 
@@ -306,6 +310,7 @@ func (h *HatcheryVSphere) CanAllocateResources(ctx context.Context, model sdk.Wo
 				if needed > available {
 					log.Info(ctx, "CanAllocateResources> starvation prevention: need %d CPUs (%d + %d×%d reserve) but only %d available",
 						needed, nextCPUs, h.Config.CountSmallerFlavorToKeep, smallerCPUs, available)
+					hatchery.RecordLimitReached(h, sdk.HatcheryLimitVCPU)
 					return false, nil
 				}
 			}
@@ -317,11 +322,23 @@ func (h *HatcheryVSphere) CanAllocateResources(ctx context.Context, model sdk.Wo
 		if usedMemoryMB+nextMemoryMB > h.Config.MaxMemoryMB {
 			log.Info(ctx, "CanAllocateResources> Memory limit reached: %d + %d > %d",
 				usedMemoryMB, nextMemoryMB, h.Config.MaxMemoryMB)
+			hatchery.RecordLimitReached(h, sdk.HatcheryLimitMemory)
 			return false, nil
 		}
 	}
 
 	return true, nil
+}
+
+// The Resource Pool limit is left out: it is shared with other VMs and its CPU is in MHz.
+func (h *HatcheryVSphere) ResourceCapacity(ctx context.Context) (hatchery.ResourceCapacity, error) {
+	cpus, memoryMB := h.countAllocatedResources(ctx)
+	return hatchery.ResourceCapacity{
+		VCPU:      int64(cpus),
+		MaxVCPU:   int64(h.Config.MaxCPUs),
+		Memory:    int64(memoryMB) * 1024 * 1024,
+		MaxMemory: int64(h.Config.MaxMemoryMB) * 1024 * 1024,
+	}, nil
 }
 
 // countAllocatedResources returns the total vCPUs and memory (MB) currently allocated

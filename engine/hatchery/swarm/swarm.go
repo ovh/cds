@@ -37,6 +37,8 @@ func New() *HatcherySwarm {
 }
 
 var _ hatchery.InterfaceWithModels = new(HatcherySwarm)
+var _ hatchery.InterfaceWithCapacity = new(HatcherySwarm)
+var _ hatchery.InterfaceWithLimitsReached = new(HatcherySwarm)
 
 func (h *HatcherySwarm) Signin(ctx context.Context, clientConfig cdsclient.ServiceConfig, srvConfig interface{}) error {
 	if err := h.Common.Signin(ctx, clientConfig, srvConfig); err != nil {
@@ -51,10 +53,6 @@ func (h *HatcherySwarm) Signin(ctx context.Context, clientConfig cdsclient.Servi
 // InitHatchery connect the hatchery to the docker api
 func (h *HatcherySwarm) InitHatchery(ctx context.Context) error {
 	if err := h.Common.Init(ctx, h); err != nil {
-		return err
-	}
-
-	if err := h.InitWorkersMetrics(ctx); err != nil {
 		return err
 	}
 
@@ -205,12 +203,6 @@ func (h *HatcherySwarm) InitHatchery(ctx context.Context) error {
 		h.routines(ctx)
 	})
 
-	if h.Config.WorkerMetricsRefreshDelay > 0 {
-		h.GoRoutines.Run(ctx, "worker-metrics", func(ctx context.Context) {
-			h.StartWorkerMetricsRoutine(ctx, h.Config.WorkerMetricsRefreshDelay)
-		})
-	}
-
 	return nil
 }
 
@@ -228,7 +220,7 @@ func (h *HatcherySwarm) SpawnWorker(ctx context.Context, spawnArgs hatchery.Spaw
 
 	// Choose a dockerEngine
 	var dockerClient *dockerClient
-	var foundDockerClient bool
+	var foundDockerClient, enginesFull bool
 
 	//  To choose a docker client by the number of containers
 	fillrate := float64(-1)
@@ -272,11 +264,16 @@ func (h *HatcherySwarm) SpawnWorker(ctx context.Context, spawnArgs hatchery.Spaw
 			if fillrate == 0 {
 				break
 			}
+		} else {
+			enginesFull = true
 		}
 	}
 	next()
 
 	if !foundDockerClient {
+		if enginesFull {
+			hatchery.RecordLimitReached(h, sdk.HatcheryLimitWorkers)
+		}
 		return fmt.Errorf("unable to found suitable docker engine")
 	}
 
@@ -474,6 +471,7 @@ func (h *HatcherySwarm) SpawnWorker(ctx context.Context, spawnArgs hatchery.Spaw
 		cmd:          cmds,
 		labels:       labels,
 		memory:       memory,
+		cpu:          h.Config.DefaultCPU,
 		entryPoint:   []string{},
 		env:          envs,
 	}
@@ -617,6 +615,7 @@ func (h *HatcherySwarm) CanSpawn(ctx context.Context, model sdk.WorkerStarterWor
 
 func (h *HatcherySwarm) CanAllocateResources(ctx context.Context, model sdk.WorkerStarterWorkerModel, jobID string, requirements []sdk.Requirement) (bool, error) {
 	var lastError error
+	var full bool
 	for dockerName, dockerClient := range h.dockerClients {
 		if dockerClient.drained.Load() {
 			continue
@@ -634,9 +633,13 @@ func (h *HatcherySwarm) CanAllocateResources(ctx context.Context, model sdk.Work
 		// Checking the number of container on each docker engine
 		if nbContainersFromHatchery >= dockerClient.MaxContainers {
 			log.Debug(ctx, "hatchery> swarm> CanSpawn> max containers reached on %s. current:%d max:%d", dockerName, nbContainersFromHatchery, dockerClient.MaxContainers)
+			full = true
 			continue
 		}
 		return true, nil
+	}
+	if full {
+		hatchery.RecordLimitReached(h, sdk.HatcheryLimitWorkers)
 	}
 	return false, lastError
 }

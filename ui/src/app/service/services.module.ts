@@ -30,6 +30,7 @@ import { HelpersService } from './helpers/helpers.service';
 import { HookService } from './hook/hook.service';
 import { ImportAsCodeService } from './import-as-code/import.service';
 import { IntegrationService } from './integration/integration.service';
+import { JobResourceService } from './job-resource/job-resource.service';
 import { KeyService } from './keys/keys.service';
 import { MonitoringService } from './monitoring/monitoring.service';
 import { NotificationService } from './notification/notification.service';
@@ -107,6 +108,7 @@ export class ServicesModule {
                 HookService,
                 ImportAsCodeService,
                 IntegrationService,
+                JobResourceService,
                 KeyService,
                 LinkService,
                 MonitoringService,
@@ -183,6 +185,7 @@ export {
     HookService,
     ImportAsCodeService,
     IntegrationService,
+    JobResourceService,
     KeyService,
     LinkService,
     MonitoringService,

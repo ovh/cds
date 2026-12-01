@@ -2885,6 +2885,20 @@ func (mr *MockHatcheryServiceClientMockRecorder) GetWorkerModel(ctx, projKey, vc
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetWorkerModel", reflect.TypeOf((*MockHatcheryServiceClient)(nil).GetWorkerModel), varargs...)
 }
 
+// HatcheryCapacity mocks base method.
+func (m *MockHatcheryServiceClient) HatcheryCapacity(ctx context.Context, capacity sdk.HatcheryCapacity) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "HatcheryCapacity", ctx, capacity)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// HatcheryCapacity indicates an expected call of HatcheryCapacity.
+func (mr *MockHatcheryServiceClientMockRecorder) HatcheryCapacity(ctx, capacity any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "HatcheryCapacity", reflect.TypeOf((*MockHatcheryServiceClient)(nil).HatcheryCapacity), ctx, capacity)
+}
+
 // Heartbeat mocks base method.
 func (m *MockHatcheryServiceClient) Heartbeat(ctx context.Context, mon *sdk.MonitoringStatus) error {
 	m.ctrl.T.Helper()
