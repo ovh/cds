@@ -61,12 +61,19 @@
         <i nz-icon nzType="caret-down" nzTheme="fill" aria-hidden="true"></i>
       </button>
       <nz-dropdown-menu #adminMenu="nzDropdownMenu">
-        <div nz-menu>
-          <a nz-menu-item href="#" [routerLink]="['admin', 'worker-model-pattern']">Patterns of configuration
-          scripts</a>
-          <a nz-menu-item href="#" [routerLink]="['admin', 'hooks-tasks']">Hooks tasks summary</a>
-          <a nz-menu-item href="#" [routerLink]="['admin', 'services']">Monitoring</a>
-          <a nz-menu-item href="#" [routerLink]="['admin', 'worker-capacity']">Worker capacity</a>
+        <div nz-menu class="navbar-menu">
+          <div nz-menu-group nzTitle="Workers" role="group" aria-label="Workers">
+            <a nz-menu-item href="#" [routerLink]="['admin', 'worker-capacity']"><span nz-icon nzType="dashboard" nzTheme="outline" aria-hidden="true"></span>Worker capacity</a>
+          </div>
+          <div nz-menu-divider></div>
+          <div nz-menu-group nzTitle="Operations" role="group" aria-label="Operations">
+            <a nz-menu-item href="#" [routerLink]="['admin', 'services']"><span nz-icon nzType="monitor" nzTheme="outline" aria-hidden="true"></span>{{ 'services_list' | translate }}</a>
+            <a nz-menu-item href="#" [routerLink]="['admin', 'hooks-tasks']"><span nz-icon nzType="api" nzTheme="outline" aria-hidden="true"></span>{{ 'hook_tasks_summary' | translate }}</a>
+          </div>
+          <div nz-menu-divider></div>
+          <div nz-menu-group nzTitle="Legacy" role="group" aria-label="Legacy">
+            <a nz-menu-item href="#" [routerLink]="['admin', 'worker-model-pattern']"><span nz-icon nzType="file-text" nzTheme="outline" aria-hidden="true"></span>{{ 'worker_model_pattern_title' | translate }}</a>
+          </div>
         </div>
       </nz-dropdown-menu>
     }
@@ -79,63 +86,56 @@
       <i nz-icon nzType="caret-down" nzTheme="fill" aria-hidden="true"></i>
     </button>
     <nz-dropdown-menu #settings="nzDropdownMenu">
-      <div nz-menu>
+      <div nz-menu class="navbar-menu">
         @if (currentAuthSummary) {
-          <a nz-menu-item href="#" [routerLink]="['settings', 'user', currentAuthSummary.user.username]">{{
-          'navbar_profile' | translate }}</a>
-          <a nz-menu-item href="#" [routerLink]="['settings', 'cdsctl']">{{ 'navbar_cdsctl' | translate }}</a>
-          <a nz-menu-item href="#" [routerLink]="['settings', 'action']">{{ 'navbar_actions' | translate
-          }}</a>
-          <a nz-menu-item href="#" [routerLink]="['settings', 'user']">{{ 'navbar_users' | translate }}</a>
-          <a nz-menu-item href="#" [routerLink]="['settings', 'group']">{{ 'navbar_groups' | translate }}</a>
-          <!-- PROJECT CREATE -->
-          @if (apiConfig) {
-            @if (currentAuthSummary.isAdmin() || !apiConfig.project_creation_disabled) {
-              <a nz-menu-item
-                href="#" [routerLink]="['project', 'add']">{{ 'navbar_project_create' |
-              translate }}</a>
-            }
-            @if ((!currentAuthSummary.isAdmin() && apiConfig.project_creation_disabled && apiConfig.project_info_creation_disabled)) {
-              <a
-                nz-menu-item [nzTooltipTitle]="createProjectTemplate" nz-tooltip>
-                {{ 'navbar_project_create' | translate }}
-                <i nz-icon nzType="info-circle" nzTheme="outline"></i>
-                <ng-template #createProjectTemplate>
-                  <markdown [data]="apiConfig.project_info_creation_disabled"></markdown>
-                </ng-template>
-              </a>
-            }
+          <div nz-menu-group nzTitle="Account" role="group" aria-label="Account">
+            <a nz-menu-item href="#" [routerLink]="['settings', 'user', currentAuthSummary.user.username]"><span nz-icon nzType="user" nzTheme="outline" aria-hidden="true"></span>{{ 'navbar_profile' | translate }}</a>
+            <a nz-menu-item href="#" [routerLink]="['settings', 'user']"><span nz-icon nzType="team" nzTheme="outline" aria-hidden="true"></span>{{ 'navbar_users' | translate }}</a>
+            <a nz-menu-item href="#" [routerLink]="['settings', 'group']"><span nz-icon nzType="apartment" nzTheme="outline" aria-hidden="true"></span>{{ 'navbar_groups' | translate }}</a>
+          </div>
+          @if (apiConfig && (currentAuthSummary.isAdmin() || !apiConfig.project_creation_disabled || apiConfig.project_info_creation_disabled)) {
+            <div nz-menu-divider></div>
+            <div nz-menu-group nzTitle="Projects" role="group" aria-label="Projects">
+              @if (currentAuthSummary.isAdmin() || !apiConfig.project_creation_disabled) {
+                <a nz-menu-item href="#" [routerLink]="['project', 'add']"><span nz-icon nzType="plus" nzTheme="outline" aria-hidden="true"></span>{{ 'navbar_project_create' | translate }}</a>
+              }
+              @if ((!currentAuthSummary.isAdmin() && apiConfig.project_creation_disabled && apiConfig.project_info_creation_disabled)) {
+                <a nz-menu-item [nzTooltipTitle]="createProjectTemplate" nz-tooltip>
+                  <span nz-icon nzType="plus" nzTheme="outline" aria-hidden="true"></span>{{ 'navbar_project_create' | translate }}
+                  <i nz-icon nzType="info-circle" nzTheme="outline"></i>
+                  <ng-template #createProjectTemplate>
+                    <markdown [data]="apiConfig.project_info_creation_disabled"></markdown>
+                  </ng-template>
+                </a>
+              }
+            </div>
           }
-          <a nz-menu-item href="#" [routerLink]="['settings', 'worker-model']">{{ 'navbar_worker_models' |
-            translate
-          }}</a>
-          <a nz-menu-item href="#" [routerLink]="['settings', 'workflow-template']">{{
-            'navbar_workflow_templates'
-            |
-          translate }}</a>
           <div nz-menu-divider></div>
-          <a nz-menu-item href="#" [routerLink]="['settings', 'queue']">Current CDS jobs queue</a>
+          <div nz-menu-group nzTitle="Monitoring" role="group" aria-label="Monitoring">
+            <a nz-menu-item href="#" [routerLink]="['settings', 'queue']"><span nz-icon nzType="unordered-list" nzTheme="outline" aria-hidden="true"></span>Jobs queue</a>
+          </div>
           <div nz-menu-divider></div>
-          <a nz-menu-item href="#" [routerLink]="['settings', 'downloads']">{{ 'navbar_downloads' | translate
-          }}</a>
-          @if (!help.documentationLink) {
-            <a nz-menu-item href="#" [routerLink]="['docs', '']" target="_blank"
-              rel="noopener noreferrer">
-              {{ 'navbar_documentation' | translate }}
-            </a>
-          }
-          @if (help.documentationLink) {
-            <a nz-menu-item href="{{help.documentationLink}}" target="_blank"
-              rel="noopener noreferrer">
-              {{ 'navbar_documentation' | translate }}
-            </a>
-          }
+          <div nz-menu-group nzTitle="Tools" role="group" aria-label="Tools">
+            <a nz-menu-item href="#" [routerLink]="['settings', 'cdsctl']"><span nz-icon nzType="code" nzTheme="outline" aria-hidden="true"></span>{{ 'navbar_cdsctl' | translate }}</a>
+            <a nz-menu-item href="#" [routerLink]="['settings', 'downloads']"><span nz-icon nzType="download" nzTheme="outline" aria-hidden="true"></span>{{ 'navbar_downloads' | translate }}</a>
+            @if (!help.documentationLink) {
+              <a nz-menu-item href="#" [routerLink]="['docs', '']" target="_blank" rel="noopener noreferrer"><span nz-icon nzType="read" nzTheme="outline" aria-hidden="true"></span>{{ 'navbar_documentation' | translate }}</a>
+            } @else {
+              <a nz-menu-item href="{{help.documentationLink}}" target="_blank" rel="noopener noreferrer"><span nz-icon nzType="read" nzTheme="outline" aria-hidden="true"></span>{{ 'navbar_documentation' | translate }}</a>
+            }
+          </div>
+          <div nz-menu-divider></div>
+          <div nz-menu-group nzTitle="Legacy" role="group" aria-label="Legacy">
+            <a nz-menu-item href="#" [routerLink]="['settings', 'workflow-template']"><span nz-icon nzType="copy" nzTheme="outline" aria-hidden="true"></span>{{ 'navbar_workflow_templates' | translate }}</a>
+            <a nz-menu-item href="#" [routerLink]="['settings', 'worker-model']"><span nz-icon nzType="container" nzTheme="outline" aria-hidden="true"></span>{{ 'navbar_worker_models' | translate }}</a>
+            <a nz-menu-item href="#" [routerLink]="['settings', 'action']"><span nz-icon nzType="thunderbolt" nzTheme="outline" aria-hidden="true"></span>{{ 'navbar_actions' | translate }}</a>
+          </div>
         }
 
         @if (currentAuthSummary) {
           <div nz-menu-divider></div>
           <a nz-menu-item (click)="clickLogout()" role="button" tabindex="0"
-            (keydown.enter)="clickLogout()">{{ 'navbar_disconnect' | translate }}</a>
+            (keydown.enter)="clickLogout()"><span nz-icon nzType="logout" nzTheme="outline" aria-hidden="true"></span>{{ 'navbar_disconnect' | translate }}</a>
         }
       </div>
     </nz-dropdown-menu>

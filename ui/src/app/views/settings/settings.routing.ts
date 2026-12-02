@@ -50,8 +50,8 @@ const routes: Routes = [
                 component: ActionShowComponent,
                 data: { title: '{actionName} • Action' }
             },
-            { path: 'queue', component: QueueComponent, data: { title: 'Queue' } },
-            { path: 'downloads', component: DownloadComponent, data: { title: 'Downloads' } },
+            { path: 'queue', component: QueueComponent, data: { title: 'Jobs queue' } },
+            { path: 'downloads', component: DownloadComponent, data: { title: 'Download' } },
             { path: 'workflow-template', component: WorkflowTemplateListComponent, data: { title: 'Workflow template' } },
             { path: 'workflow-template/add', component: WorkflowTemplateAddComponent, data: { title: 'Add • Workflow template' } },
             {
