@@ -1,0 +1,24 @@
+<div class="section-header">
+  <h3>{{heading}}</h3>
+</div>
+
+<div class="groups">
+  @for (group of groups; track group.key) {
+    <div class="group">
+      <div class="group-label">{{group.label}}</div>
+      <div class="rows">
+        @for (row of group.rows; track row.value) {
+          <a class="row" [routerLink]="[]" [queryParams]="paramsFor(group.key, row.value)"
+            queryParamsHandling="merge" [title]="'Show only the jobs of ' + group.label + ' ' + row.value">
+            <span class="name">{{row.value}}</span>
+            <span class="bar"><span [style.width]="row.width"></span></span>
+            <span class="count">{{row.count}}</span>
+          </a>
+        }
+        @if (group.rows.length === 0) {
+          <div class="row empty"><span class="name">nothing queued</span></div>
+        }
+      </div>
+    </div>
+  }
+</div>

@@ -1,0 +1,14 @@
+<ul class="counts" [attr.aria-label]="'Count of the ' + (legacy ? 'legacy jobs' : 'jobs') + ' per status'">
+  @for (c of counts; track trackCount(c)) {
+    <li>
+      <a class="chip" [routerLink]="[]" [queryParams]="c.params" queryParamsHandling="merge"
+        [attr.aria-current]="c.active ? 'true' : null" [title]="'List the ' + (legacy ? 'legacy ' : '') + 'jobs ' + c.status">
+        <nz-badge [nzColor]="c.color" [nzText]="c.status"></nz-badge>
+        <span class="count">{{c.count ?? '–'}}</span>
+        @if (c.active) {
+          <span class="listed"><span nz-icon nzType="filter" nzTheme="outline" aria-hidden="true"></span>listed</span>
+        }
+      </a>
+    </li>
+  }
+</ul>

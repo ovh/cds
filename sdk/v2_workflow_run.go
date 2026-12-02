@@ -310,6 +310,7 @@ type V2WorkflowRunJob struct {
 	Region             string                 `json:"region,omitempty" db:"region"`
 	ModelType          string                 `json:"model_type,omitempty" db:"model_type"`
 	ModelOSArch        string                 `json:"model_osarch,omitempty" db:"model_osarch"`
+	Model              string                 `json:"model,omitempty" db:"model"` // Denormalized from Job.RunsOn.Model, see job-queue.md §2.4
 	Matrix             JobMatrix              `json:"matrix,omitempty" db:"matrix"`
 	GateInputs         GateInputs             `json:"gate_inputs,omitempty" db:"gate_inputs"`
 	Initiator          V2Initiator            `json:"initiator,omitempty" db:"initiator"`

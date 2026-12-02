@@ -160,16 +160,100 @@ func (api *API) getJobsQueuedRegionalizedHandler() ([]service.RbacChecker, servi
 		}
 }
 
+func parseQueueSearchQuery(query url.Values) (workflow_v2.QueueFilters, error) {
+	var filters workflow_v2.QueueFilters
+
+	for k, v := range query {
+		switch k {
+		case "status":
+			for _, s := range v {
+				jobStatus, err := sdk.NewV2WorkflowRunJobStatusFromString(s)
+				if err != nil {
+					return filters, sdk.NewError(sdk.ErrWrongRequest, err)
+				}
+				if jobStatus.IsTerminated() {
+					return filters, sdk.NewErrorFrom(sdk.ErrWrongRequest, "status %q cannot be in the queue", s)
+				}
+				filters.Status = append(filters.Status, string(jobStatus))
+			}
+		case "project":
+			filters.Projects = v
+		case "region":
+			filters.Regions = v
+		case "modelType":
+			filters.ModelTypes = v
+		case "osArch":
+			filters.OSArchs = v
+		case "model":
+			filters.Models = v
+		case "hatchery":
+			filters.Hatcheries = v
+		case "initiator":
+			filters.Initiators = v
+		case "query":
+			filters.Query = strings.Join(v, " ")
+		}
+	}
+
+	return filters, nil
+}
+
+// queueScope returns false when the caller can see nothing at all, see job-queue.md §3.
+func (api *API) queueScope(ctx context.Context, filters *workflow_v2.QueueFilters) (bool, error) {
+	u := getUserConsumer(ctx)
+	if u == nil {
+		return false, sdk.WithStack(sdk.ErrForbidden)
+	}
+	if isMaintainer(ctx) {
+		return true, nil
+	}
+
+	pKeys, err := rbac.LoadAllProjectKeysAllowed(ctx, api.mustDB(), sdk.ProjectRoleRead, u.AuthConsumerUser.AuthentifiedUserID)
+	if err != nil {
+		return false, err
+	}
+	if len(pKeys) == 0 {
+		return false, nil
+	}
+
+	rbacRegions, err := rbac.LoadRegionIDsByRoleAndUserID(ctx, api.mustDB(), sdk.RegionRoleExecute, u.AuthConsumerUser.AuthentifiedUserID)
+	if err != nil {
+		return false, err
+	}
+	regionIDs := sdk.StringSlice{}
+	for _, r := range rbacRegions {
+		regionIDs = append(regionIDs, r.RegionID)
+	}
+	regionIDs.Unique()
+
+	allowedRegions, err := region.LoadRegionByIDs(ctx, api.mustDB(), regionIDs)
+	if err != nil {
+		return false, err
+	}
+	regionNames := make([]string, 0, len(allowedRegions))
+	for _, r := range allowedRegions {
+		regionNames = append(regionNames, r.Name)
+	}
+	if len(regionNames) == 0 {
+		return false, nil
+	}
+
+	filters.AllowedProjectKeys = pKeys
+	filters.AllowedRegions = regionNames
+	return true, nil
+}
+
 func (api *API) getJobsQueuedHandler() ([]service.RbacChecker, service.Handler) {
 	return service.RBACNone(),
 		func(ctx context.Context, w http.ResponseWriter, req *http.Request) error {
-			u := getUserConsumer(ctx)
-
-			if u == nil {
-				return sdk.WithStack(sdk.ErrForbidden)
+			filters, err := parseQueueSearchQuery(req.URL.Query())
+			if err != nil {
+				return err
+			}
+			if len(filters.Status) == 0 {
+				filters.Status = []string{string(sdk.V2WorkflowRunJobStatusBuilding), string(sdk.V2WorkflowRunJobStatusWaiting)}
 			}
 
-			statuses := req.URL.Query()["status"]
 			offset := service.FormInt(req, "offset")
 			limit := service.FormInt(req, "limit")
 			if offset < 0 {
@@ -182,64 +266,21 @@ func (api *API) getJobsQueuedHandler() ([]service.RbacChecker, service.Handler) 
 				limit = 100
 			}
 
-			// Check status filter
-			statusFilter := make([]sdk.V2WorkflowRunJobStatus, 0)
-			for _, s := range statuses {
-				jobStatus, err := sdk.NewV2WorkflowRunJobStatusFromString(s)
-				if err != nil {
-					return err
-				}
-				if jobStatus.IsTerminated() {
-					continue
-				}
-				statusFilter = append(statusFilter, jobStatus)
+			allowed, err := api.queueScope(ctx, &filters)
+			if err != nil {
+				return err
 			}
-			if len(statusFilter) == 0 {
-				statusFilter = []sdk.V2WorkflowRunJobStatus{sdk.V2WorkflowRunJobStatusBuilding, sdk.V2WorkflowRunJobStatusWaiting}
+			if !allowed {
+				w.Header().Set("X-Total-Count", "0")
+				return service.WriteJSON(w, []sdk.V2WorkflowRunJob{}, http.StatusOK)
 			}
 
-			var err error
-			pKeys := make([]string, 0)
-			regionsFilter := make([]string, 0)
-			if !isMaintainer(ctx) {
-				pKeys, err = rbac.LoadAllProjectKeysAllowed(ctx, api.mustDB(), sdk.ProjectRoleRead, u.AuthConsumerUser.AuthentifiedUserID)
-				if err != nil {
-					return err
-				}
-				if len(pKeys) == 0 {
-					w.Header().Set("X-Total-Count", "0")
-					return service.WriteJSON(w, []sdk.V2WorkflowRunJob{}, http.StatusOK)
-				}
-
-				rbacRegions, err := rbac.LoadRegionIDsByRoleAndUserID(ctx, api.mustDB(), sdk.RegionRoleExecute, u.AuthConsumerUser.AuthentifiedUserID)
-				if err != nil {
-					return err
-				}
-				regionIDs := sdk.StringSlice{}
-				for _, r := range rbacRegions {
-					regionIDs = append(regionIDs, r.RegionID)
-				}
-				regionIDs.Unique()
-
-				allowedRegions, err := region.LoadRegionByIDs(ctx, api.mustDB(), regionIDs)
-				if err != nil {
-					return err
-				}
-				for _, r := range allowedRegions {
-					regionsFilter = append(regionsFilter, r.Name)
-				}
-				if len(regionsFilter) == 0 {
-					w.Header().Set("X-Total-Count", "0")
-					return service.WriteJSON(w, []sdk.V2WorkflowRunJob{}, http.StatusOK)
-				}
-			}
-
-			count, err := workflow_v2.CountRunJobsByProjectStatusAndRegions(ctx, api.mustDB(), pKeys, statusFilter, regionsFilter)
+			count, err := workflow_v2.CountQueuedRunJobs(ctx, api.mustDB(), filters)
 			if err != nil {
 				return err
 			}
 
-			jobs, err := workflow_v2.LoadRunJobsByProjectStatusAndRegions(ctx, api.mustDB(), pKeys, statusFilter, regionsFilter, offset, limit)
+			jobs, err := workflow_v2.SearchQueuedRunJobs(ctx, api.mustDB(), filters, offset, limit)
 			if err != nil {
 				return err
 			}
@@ -247,6 +288,87 @@ func (api *API) getJobsQueuedHandler() ([]service.RbacChecker, service.Handler) 
 			w.Header().Set("X-Total-Count", strconv.FormatInt(count, 10))
 			return service.WriteJSON(w, jobs, http.StatusOK)
 		}
+}
+
+// getQueueStatsHandler ignores the search on purpose, see job-queue.md §1.5.
+func (api *API) getQueueStatsHandler() ([]service.RbacChecker, service.Handler) {
+	return service.RBACNone(),
+		func(ctx context.Context, w http.ResponseWriter, req *http.Request) error {
+			stats := sdk.V2QueueStats{
+				ByStatus:   []sdk.V2QueueCount{},
+				ByProject:  []sdk.V2QueueCount{},
+				ByHatchery: []sdk.V2QueueCount{},
+			}
+
+			var filters workflow_v2.QueueFilters
+			allowed, err := api.queueScope(ctx, &filters)
+			if err != nil {
+				return err
+			}
+			if !allowed {
+				return service.WriteJSON(w, stats, http.StatusOK)
+			}
+
+			stats.ByStatus, err = workflow_v2.CountQueuedRunJobsByStatus(ctx, api.mustDB(), filters)
+			if err != nil {
+				return err
+			}
+			stats.ByProject, err = workflow_v2.CountQueuedRunJobsByProject(ctx, api.mustDB(), filters)
+			if err != nil {
+				return err
+			}
+			stats.ByHatchery, err = workflow_v2.CountQueuedRunJobsByHatchery(ctx, api.mustDB(), filters)
+			if err != nil {
+				return err
+			}
+
+			return service.WriteJSON(w, stats, http.StatusOK)
+		}
+}
+
+// getQueueFiltersHandler ignores the filters in effect on purpose, see job-queue.md §2.2.
+func (api *API) getQueueFiltersHandler() ([]service.RbacChecker, service.Handler) {
+	return service.RBACNone(),
+		func(ctx context.Context, w http.ResponseWriter, req *http.Request) error {
+			var filters workflow_v2.QueueFilters
+			allowed, err := api.queueScope(ctx, &filters)
+			if err != nil {
+				return err
+			}
+			if !allowed {
+				return service.WriteJSON(w, []sdk.SearchFilter{}, http.StatusOK)
+			}
+
+			values, err := workflow_v2.LoadQueueFilterValues(ctx, api.mustDB(), filters)
+			if err != nil {
+				return err
+			}
+			options := make(map[string][]string, len(values))
+			for _, v := range values {
+				options[v.Key] = v.Values
+			}
+
+			searchFilters := make([]sdk.SearchFilter, 0, len(queueSearchFilters))
+			for _, f := range queueSearchFilters {
+				if opts, ok := options[f.Key]; ok {
+					f.Options = opts
+				}
+				searchFilters = append(searchFilters, f)
+			}
+
+			return service.WriteJSON(w, searchFilters, http.StatusOK)
+		}
+}
+
+var queueSearchFilters = []sdk.SearchFilter{
+	{Key: "status", Options: sdk.V2WorkflowRunJobQueuedStatuses, Example: "Waiting, Building, etc."},
+	{Key: "project", Example: "project key"},
+	{Key: "region", Example: "region the job runs on"},
+	{Key: "modelType", Options: sdk.AvailableWorkerModelType, Example: "docker, openstack, etc."},
+	{Key: "osArch", Example: "linux/amd64, etc."},
+	{Key: "model", Example: "worker model the job asks for"},
+	{Key: "hatchery", Example: "hatchery that took the job"},
+	{Key: "initiator", Example: "user or VCS user that triggered the run"},
 }
 
 func (api *API) postJobResultHandler() ([]service.RbacChecker, service.Handler) {

@@ -1,0 +1,39 @@
+@use '../../../shared/resource-viz/resource-viz' as viz;
+@use 'queue-chip' as chip;
+
+@include viz.host-tokens;
+
+:host {
+  display: block;
+}
+
+.counts {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+// In the header line of the list: as tall as its title.
+.chip {
+  @include chip.chip-link;
+  padding: 0 8px;
+}
+
+@include chip.chip-parts;
+
+.count {
+  font-size: 14px;
+}
+
+.listed {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--viz-text-secondary);
+  font-size: 12px;
+}

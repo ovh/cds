@@ -1,0 +1,106 @@
+@use '../../../shared/resource-viz/resource-viz' as viz;
+
+@include viz.host-tokens;
+
+:host {
+  display: block;
+  padding-bottom: 20px;
+}
+
+.section-header {
+  padding-top: 10px;
+
+  h3 {
+    margin: 0;
+  }
+}
+
+.groups {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 16px;
+  padding-top: 8px;
+
+  .group {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  // The gutter is reserved whether or not the scrollbar is there, so that it never sits over a count.
+  .rows {
+    max-height: 200px;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+    padding-right: 8px;
+  }
+
+  .group-label {
+    opacity: 0.6;
+    font-size: 0.85em;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    margin-bottom: 4px;
+  }
+
+  .row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 0;
+    color: inherit;
+    font-size: 0.9em;
+
+    .name {
+      flex: 0 1 45%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .bar {
+      flex: 1;
+      height: 6px;
+      min-width: 0;
+      border-radius: 3px;
+      background-color: rgba(140, 140, 140, .15);
+      overflow: hidden;
+
+      span {
+        display: block;
+        height: 100%;
+        border-radius: 3px;
+        background-color: rgba(140, 140, 140, .75);
+      }
+    }
+
+    .count {
+      flex: 0 0 auto;
+      min-width: 28px;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+
+    &:hover .bar span,
+    &:focus-visible .bar span {
+      background-color: rgba(140, 140, 140, 1);
+    }
+
+    @include viz.focus-ring;
+
+    // Drawn inside: the scrolling column would clip a ring drawn around the row.
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+
+    &.empty {
+      opacity: 0.6;
+      font-style: italic;
+    }
+  }
+}
