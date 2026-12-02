@@ -282,6 +282,10 @@ type V2JobResourceProjectReport struct {
 	Truncated int64 `json:"truncated,omitempty"`
 }
 
+type QueueOverview struct {
+	ByStatus []V2QueueCount `json:"by_status"`
+}
+
 // HatcheryCapacity: a zero maximum means no such limit; LimitReached covers the time since the previous report.
 type HatcheryCapacity struct {
 	Region       string   `json:"region"`
@@ -301,6 +305,22 @@ type HatcheryCapacityView struct {
 	Capacity     *HatcheryCapacity     `json:"capacity,omitempty"`
 	Updated      *time.Time            `json:"updated,omitempty"`
 	Jobs         []V2JobResourceReport `json:"jobs"`
+}
+
+type RegionCapacity struct {
+	Region    string `json:"region"`
+	ModelType string `json:"model_type"`
+	Workers   int64  `json:"workers"`
+	// MaxWorkers is zero when one of the hatcheries has no worker limit.
+	MaxWorkers   int64    `json:"max_workers"`
+	VCPU         int64    `json:"vcpu"`
+	MaxVCPU      int64    `json:"max_vcpu"`
+	LimitReached []string `json:"limit_reached,omitempty"`
+	// Hatcheries counts the hatcheries reporting a capacity: with none, the maximums mean nothing.
+	Hatcheries int64 `json:"hatcheries"`
+	// Efficiency is the CPU used by the running jobs over the vCPU allocated to them.
+	Efficiency  *float64 `json:"efficiency,omitempty"`
+	JobsWaiting int64    `json:"jobs_waiting"`
 }
 
 func scanJSON(src interface{}, dest interface{}, name string) error {

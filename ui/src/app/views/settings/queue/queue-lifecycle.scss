@@ -1,0 +1,72 @@
+@use '../../../shared/resource-viz/resource-viz' as viz;
+
+@include viz.host-tokens;
+
+:host {
+  display: block;
+}
+
+.section-header {
+  margin-bottom: 8px;
+
+  h3 {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    font-size: 15px;
+    font-weight: 500;
+  }
+}
+
+.band {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.states {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.state {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.state-chip {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 10px;
+  border: 1px solid var(--viz-outline);
+  border-radius: 6px;
+  color: var(--viz-text);
+
+  ::ng-deep .ant-badge-status-text {
+    color: var(--viz-text);
+  }
+}
+
+.count {
+  font-size: 16px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.arrow {
+  color: var(--viz-text-secondary);
+  font-size: 16px;
+}

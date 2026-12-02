@@ -7,26 +7,26 @@
   color: var(--viz-text);
 }
 
-.header {
+.toolbar {
   display: flex;
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 8px 24px;
   margin-bottom: 16px;
 
-  h2 {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
+  .intro {
     margin: 0;
-    font-size: 16px;
-    font-weight: 600;
+    color: var(--viz-text-secondary);
   }
 }
 
 .muted {
   color: var(--viz-text-secondary);
+}
+
+.small {
+  font-size: 12px;
 }
 
 // The cards of a row share its height.
@@ -85,4 +85,47 @@
     align-items: center;
     gap: 4px;
   }
+}
+
+.usage {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--viz-border);
+}
+
+.jobs-link {
+  align-self: flex-start;
+  padding-left: 0;
+}
+
+// The drawer overlay is attached to the body, out of reach of :host-context.
+.worker-capacity-drawer {
+  @include viz.light;
+  color: var(--viz-text);
+}
+
+::ng-deep body.night .worker-capacity-drawer {
+  @include viz.night;
+}
+
+.worker-capacity-drawer th[tabindex]:focus-visible {
+  outline: 2px solid var(--viz-focus);
+  outline-offset: -2px;
+}
+
+.flavor {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+th.number,
+td.number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }

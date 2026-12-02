@@ -5,7 +5,9 @@
 The job queue page (`/settings/queue`) answers a single operational question: **what is CDS running,
 what is it not running yet, and why**. It shows **the jobs the user can see**: how many there are in
 each status, then the jobs that are not terminated yet, oldest queued first, which an operator
-narrows down to a region, a hatchery, a project, or anything else a job carries.
+narrows down to a region, a hatchery, a project, or anything else a job carries. How busy CDS is
+with the jobs of every project, and where they wait, is told by the job activity page, see
+[job-activity.md](./job-activity.md).
 
 CDS holds two queues: the jobs one, served by the v2 API, and the legacy one, served by the v1 API.
 They have neither the same API, the same job shape, the same statuses nor the same fields, so they

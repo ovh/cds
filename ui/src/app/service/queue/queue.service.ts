@@ -18,6 +18,11 @@ export class V2QueueCount {
     count: number;
 }
 
+/** Counts every project, not only the user's, see job-activity.md §3. */
+export class QueueOverview {
+    by_status: Array<V2QueueCount>;
+}
+
 @Injectable()
 export class QueueService {
     constructor(private _http: HttpClient) { }
@@ -47,5 +52,9 @@ export class QueueService {
 
     getV2QueueStats(): Observable<V2QueueStats> {
         return this._http.get<V2QueueStats>('/v2/queue/stats');
+    }
+
+    getOverview(): Observable<QueueOverview> {
+        return this._http.get<QueueOverview>('/v2/queue/overview');
     }
 }

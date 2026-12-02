@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-gorp/gorp"
@@ -15,6 +16,8 @@ import (
 
 	"github.com/ovh/cds/engine/api/database/gorpmapping"
 	"github.com/ovh/cds/engine/api/hatchery"
+	"github.com/ovh/cds/engine/api/rbac"
+	"github.com/ovh/cds/engine/api/region"
 	"github.com/ovh/cds/engine/api/workflow_v2"
 	"github.com/ovh/cds/engine/cache"
 	"github.com/ovh/cds/engine/featureflipping"
@@ -348,6 +351,104 @@ func (api *API) loadHatcheriesCapacity(ctx context.Context) ([]sdk.HatcheryCapac
 	return views, nil
 }
 
+func (api *API) queueOverviewAllowed(ctx context.Context) error {
+	if isAdmin(ctx) || api.Config.WorkflowV2.QueueOverviewEnabled {
+		return nil
+	}
+	return sdk.NewErrorFrom(sdk.ErrForbidden, "the overview of the queue is not enabled")
+}
+
+// visibleRegions includes the regions the user can only execute on, see job-resource-report.md §4.
+func (api *API) visibleRegions(ctx context.Context) ([]string, error) {
+	consumer := getUserConsumer(ctx)
+	if consumer == nil {
+		return nil, sdk.WithStack(sdk.ErrForbidden)
+	}
+	var regions []sdk.Region
+	var err error
+	if isAdmin(ctx) {
+		regions, err = region.LoadAllRegions(ctx, api.mustDB())
+	} else {
+		ids := sdk.StringSlice{}
+		for _, role := range []string{sdk.RegionRoleList, sdk.RegionRoleExecute} {
+			rbacRegions, err := rbac.LoadRegionIDsByRoleAndUserID(ctx, api.mustDB(), role, consumer.AuthConsumerUser.AuthentifiedUserID)
+			if err != nil {
+				return nil, err
+			}
+			for _, rr := range rbacRegions {
+				ids = append(ids, rr.RegionID)
+			}
+		}
+		ids.Unique()
+		regions, err = region.LoadRegionByIDs(ctx, api.mustDB(), ids)
+	}
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(regions))
+	for _, r := range regions {
+		names = append(names, r.Name)
+	}
+	return names, nil
+}
+
+func (api *API) getCapacityHandler() ([]service.RbacChecker, service.Handler) {
+	return service.RBACNone(),
+		func(ctx context.Context, w http.ResponseWriter, req *http.Request) error {
+			if err := api.queueOverviewAllowed(ctx); err != nil {
+				return err
+			}
+			regions, err := api.visibleRegions(ctx)
+			if err != nil {
+				return err
+			}
+			allowed := make(map[string]bool, len(regions))
+			for _, r := range regions {
+				allowed[r] = true
+			}
+
+			capacities, err := cachedFor(ctx, api.Cache, cache.Key("job_resource", "region_capacities"), queueOverviewCacheDuration,
+				func() ([]sdk.RegionCapacity, error) { return api.computeRegionCapacities(ctx) })
+			if err != nil {
+				return err
+			}
+			res := make([]sdk.RegionCapacity, 0, len(capacities))
+			for _, c := range capacities {
+				if allowed[c.Region] {
+					res = append(res, c)
+				}
+			}
+			return service.WriteJSON(w, res, http.StatusOK)
+		}
+}
+
+// getQueueOverviewHandler counts every project on purpose, see job-activity.md §3.
+func (api *API) getQueueOverviewHandler() ([]service.RbacChecker, service.Handler) {
+	return service.RBACNone(),
+		func(ctx context.Context, w http.ResponseWriter, req *http.Request) error {
+			if err := api.queueOverviewAllowed(ctx); err != nil {
+				return err
+			}
+			regions, err := api.visibleRegions(ctx)
+			if err != nil {
+				return err
+			}
+			sorted := append([]string(nil), regions...)
+			sort.Strings(sorted)
+			counts, err := cachedFor(ctx, api.Cache, cache.Key("job_resource", "queue_overview", strings.Join(sorted, ",")), queueOverviewCacheDuration,
+				func() ([]sdk.V2QueueCount, error) {
+					return workflow_v2.CountQueuedRunJobsByStatusInRegions(ctx, api.mustDB(), regions)
+				})
+			if err != nil {
+				return err
+			}
+			return service.WriteJSON(w, sdk.QueueOverview{ByStatus: counts}, http.StatusOK)
+		}
+}
+
+// Every open queue page reads the overview again on each burst of job events.
+const queueOverviewCacheDuration = 10 * time.Second
+
 // cachedFor shares a result for d; a cache failure only costs a recomputation.
 func cachedFor[T any](ctx context.Context, store cache.Store, key string, d time.Duration, load func() (T, error)) (T, error) {
 	var res T
@@ -363,6 +464,100 @@ func cachedFor[T any](ctx context.Context, store cache.Store, key string, d time
 	if err := store.SetWithDuration(key, res, d); err != nil {
 		log.ErrorWithStackTrace(ctx, err)
 	}
+	return res, nil
+}
+
+func (api *API) computeRegionCapacities(ctx context.Context) ([]sdk.RegionCapacity, error) {
+	hatcheries, err := hatchery.LoadHatcheries(ctx, api.mustDB())
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(hatcheries))
+	for _, h := range hatcheries {
+		ids = append(ids, h.ID)
+	}
+	capacities, err := hatchery.LoadCapacities(ctx, api.Cache, ids)
+	if err != nil {
+		return nil, err
+	}
+	reports, err := workflow_v2.LoadRunningJobResourceReports(ctx, api.mustDB())
+	if err != nil {
+		return nil, err
+	}
+	waiting, err := workflow_v2.CountWaitingRunJobsByRegionAndModelType(ctx, api.mustDB())
+	if err != nil {
+		return nil, err
+	}
+
+	type acc struct {
+		sdk.RegionCapacity
+		unlimitedWorkers bool
+		unlimitedVCPU    bool
+		limits           map[string]bool
+		cpuUsed          float64
+		vcpuAllocated    float64
+	}
+	byKey := make(map[[2]string]*acc)
+	get := func(regionName, modelType string) *acc {
+		k := [2]string{regionName, modelType}
+		if a, ok := byKey[k]; ok {
+			return a
+		}
+		a := &acc{RegionCapacity: sdk.RegionCapacity{Region: regionName, ModelType: modelType}, limits: map[string]bool{}}
+		byKey[k] = a
+		return a
+	}
+
+	for _, c := range capacities {
+		a := get(c.Capacity.Region, c.Capacity.ModelType)
+		a.Hatcheries++
+		a.Workers += c.Capacity.Workers
+		a.MaxWorkers += c.Capacity.MaxWorkers
+		a.unlimitedWorkers = a.unlimitedWorkers || c.Capacity.MaxWorkers == 0
+		a.VCPU += c.Capacity.VCPU
+		a.MaxVCPU += c.Capacity.MaxVCPU
+		a.unlimitedVCPU = a.unlimitedVCPU || c.Capacity.MaxVCPU == 0
+		for _, l := range c.Capacity.LimitReached {
+			a.limits[l] = true
+		}
+	}
+	for _, r := range reports {
+		if r.Usage == nil || r.Allocation.VCPU <= 0 {
+			continue
+		}
+		a := get(r.Region, r.ModelType)
+		a.cpuUsed += r.Usage.CPUCurrent
+		a.vcpuAllocated += r.Allocation.VCPU
+	}
+	for k, n := range waiting {
+		get(k[0], k[1]).JobsWaiting = n
+	}
+
+	res := make([]sdk.RegionCapacity, 0, len(byKey))
+	for _, a := range byKey {
+		c := a.RegionCapacity
+		if a.unlimitedWorkers {
+			c.MaxWorkers = 0
+		}
+		if a.unlimitedVCPU {
+			c.MaxVCPU = 0
+		}
+		for l := range a.limits {
+			c.LimitReached = append(c.LimitReached, l)
+		}
+		sort.Strings(c.LimitReached)
+		if a.vcpuAllocated > 0 {
+			e := a.cpuUsed / a.vcpuAllocated
+			c.Efficiency = &e
+		}
+		res = append(res, c)
+	}
+	sort.Slice(res, func(i, j int) bool {
+		if res[i].Region != res[j].Region {
+			return res[i].Region < res[j].Region
+		}
+		return res[i].ModelType < res[j].ModelType
+	})
 	return res, nil
 }
 

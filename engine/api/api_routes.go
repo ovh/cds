@@ -573,9 +573,10 @@ func (api *API) InitRouter() {
 	r.Handle("/v2/plugin", ScopeNone(), r.POSTv2(api.postImportPluginHandler))
 	r.Handle("/v2/plugin/{name}", ScopeNone(), r.GETv2(api.getPluginHandler))
 
-	// Registered before the regionalized queue routes: "filter" and "stats" are not region names.
+	// Registered before the regionalized queue routes: "filter", "stats" and "overview" are not region names.
 	r.Handle("/v2/queue/filter", Scope(sdk.AuthConsumerScopeRunExecution), r.GETv2(api.getQueueFiltersHandler))
 	r.Handle("/v2/queue/stats", Scope(sdk.AuthConsumerScopeRunExecution), r.GETv2(api.getQueueStatsHandler))
+	r.Handle("/v2/queue/overview", Scope(sdk.AuthConsumerScopeRunExecution), r.GETv2(api.getQueueOverviewHandler))
 
 	r.Handle("/v2/queue/{regionName}/job/{runJobID}", Scope(sdk.AuthConsumerScopeRunExecution), r.GETv2(api.getJobRunQueueInfoHandler))
 	r.Handle("/v2/queue/{regionName}/job/{runJobID}/info", Scope(sdk.AuthConsumerScopeRunExecution), r.POSTv2(api.postJobRunInfoHandler))
@@ -597,6 +598,7 @@ func (api *API) InitRouter() {
 
 	r.Handle("/v2/queue/{regionName}", Scope(sdk.AuthConsumerScopeRunExecution), r.GETv2(api.getJobsQueuedRegionalizedHandler))
 	r.Handle("/v2/queue", Scope(sdk.AuthConsumerScopeRunExecution), r.GETv2(api.getJobsQueuedHandler))
+	r.Handle("/v2/capacity", Scope(sdk.AuthConsumerScopeRunExecution), r.GETv2(api.getCapacityHandler))
 	r.Handle("/v2/resources", Scope(sdk.AuthConsumerScopeAdmin), r.GETv2(api.getJobResourcesRankingHandler))
 
 	r.Handle("/v2/worker", Scope(sdk.AuthConsumerScopeHatchery), r.GETv2(api.getWorkersV2Handler))

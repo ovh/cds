@@ -5,10 +5,18 @@
   }</span>
 </div>
 @if (hasBar) {
-  <nz-progress class="bar" aria-hidden="true" [nzPercent]="bounded" [nzShowInfo]="false"
-    [nzStatus]="reached || over ? 'exception' : 'normal'" nzSize="small"></nz-progress>
+  @if (usage) {
+    <nz-progress class="bar usage" aria-hidden="true" [nzPercent]="100" [nzSuccessPercent]="bounded" [nzShowInfo]="false"
+      nzStatus="normal" nzSize="small" nzStrokeColor="var(--viz-unused)"></nz-progress>
+  } @else {
+    <nz-progress class="bar" aria-hidden="true" [nzPercent]="bounded" [nzShowInfo]="false"
+      [nzStatus]="reached || over ? 'exception' : 'normal'" nzSize="small"></nz-progress>
+  }
 }
 @if (reached || over) {
-  <span class="reached" [title]="over ? 'Over the limit' : 'Limit reached'"><span nz-icon nzType="warning" nzTheme="outline"
-    aria-hidden="true"></span><span class="reached-text">{{over ? 'Over the limit' : 'Limit reached'}}</span></span>
+  <span class="reached" [title]="over ? 'Over the limit' : 'Limit reached'"><span nz-icon [nzType]="over ? 'close-circle' : 'warning'"
+    nzTheme="outline" aria-hidden="true"></span><span class="reached-text">{{over ? 'Over the limit' : 'Limit reached'}}</span></span>
+}
+@if (caption) {
+  <span class="caption">{{caption}}</span>
 }

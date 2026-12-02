@@ -89,6 +89,7 @@ func TestHatcheryCapacity(t *testing.T) {
 func TestJobResourceReport(t *testing.T) {
 	featureflipping.Init(gorpmapping.Mapper)
 	api, db, _ := newTestAPI(t)
+	api.Config.WorkflowV2.QueueOverviewEnabled = true
 	ctx := context.TODO()
 
 	db.Exec("DELETE FROM rbac")
@@ -198,6 +199,8 @@ func TestJobResourceReport(t *testing.T) {
 	maintainer, maintainerPwd := assets.InsertMaintainerUser(t, db)
 	require.Equal(t, 200, get(maintainer, maintainerPwd, api.getProjectJobResourcesHandler, map[string]string{"projectKey": proj.Key}, "", nil))
 	require.Equal(t, 200, get(maintainer, maintainerPwd, api.getWorkflowRunJobResourcesHandler, jobVars, "", nil))
+	require.Equal(t, 200, get(reader, readerPwd, api.getQueueOverviewHandler, nil, "", nil))
+	require.Equal(t, 200, get(reader, readerPwd, api.getCapacityHandler, nil, "", nil))
 	setFeature("return true")
 	t.Run("the host is only shown to who can see hatcheries", func(t *testing.T) {
 		var r sdk.V2JobResourceReport
@@ -379,6 +382,54 @@ func TestJobResourceReport(t *testing.T) {
 		require.Equal(t, int64(3), ranking.Summary.Runs, "the totals cover every job of the period")
 	})
 
+	t.Run("capacity per region and model type", func(t *testing.T) {
+		capacity := sdk.HatcheryCapacity{Region: "default", ModelType: "docker", Workers: 3, MaxWorkers: 10, LimitReached: []string{sdk.HatcheryLimitWorkers}}
+		require.Equal(t, 204, post(hatchJWT, api.postHatcheryCapacityHandler, nil, capacity))
+		require.NoError(t, api.Cache.DeleteAll("job_resource:region_capacities"))
+
+		var caps []sdk.RegionCapacity
+		require.Equal(t, 200, get(admin, adminPwd, api.getCapacityHandler, nil, "", &caps))
+		require.Len(t, caps, 1)
+		require.Equal(t, "default", caps[0].Region)
+		require.Equal(t, "docker", caps[0].ModelType)
+		require.Equal(t, int64(3), caps[0].Workers)
+		require.Equal(t, int64(10), caps[0].MaxWorkers)
+		require.Equal(t, []string{sdk.HatcheryLimitWorkers}, caps[0].LimitReached)
+		require.Equal(t, int64(1), caps[0].Hatcheries)
+
+		// reader has no role on the region.
+		caps = nil
+		require.Equal(t, 200, get(reader, readerPwd, api.getCapacityHandler, nil, "", &caps))
+		require.Empty(t, caps)
+
+		// The execute role alone is enough, see job-resource-report.md §4.
+		other, otherPwd := assets.InsertLambdaUser(t, db)
+		assets.InsertRBAcRegion(t, db, "default", "default", sdk.RegionRoleExecute, *other)
+		caps = nil
+		require.Equal(t, 200, get(other, otherPwd, api.getCapacityHandler, nil, "", &caps))
+		require.Len(t, caps, 1)
+		var overview sdk.QueueOverview
+		require.Equal(t, 200, get(other, otherPwd, api.getQueueOverviewHandler, nil, "", &overview))
+	})
+
+	t.Run("the overview counts the queue of the regions a user can list or run jobs on", func(t *testing.T) {
+		building := jobRun
+		building.ID = ""
+		building.JobID = "deploy"
+		building.Status = sdk.V2WorkflowRunJobStatusBuilding
+		building.Ended = nil
+		require.NoError(t, workflow_v2.InsertRunJob(ctx, db, &building))
+		require.NoError(t, api.Cache.DeleteAll("job_resource:queue_overview:*"))
+
+		var overview sdk.QueueOverview
+		require.Equal(t, 200, get(admin, adminPwd, api.getQueueOverviewHandler, nil, "", &overview))
+		require.Equal(t, []sdk.V2QueueCount{{Value: "Building", Count: 1}}, overview.ByStatus)
+
+		overview = sdk.QueueOverview{}
+		require.Equal(t, 200, get(reader, readerPwd, api.getQueueOverviewHandler, nil, "", &overview))
+		require.Empty(t, overview.ByStatus)
+	})
+
 	t.Run("the jobs of a run marked to delete are left out", func(t *testing.T) {
 		_, err := db.Exec("UPDATE v2_workflow_run SET to_delete = true WHERE id = $1", wr.ID)
 		require.NoError(t, err)
@@ -400,5 +451,14 @@ func TestJobResourceReport(t *testing.T) {
 		require.Equal(t, 200, get(admin, adminPwd, api.getWorkflowRunJobResourcesHandler, jobVars, "", nil))
 		require.Equal(t, 403, get(reader, readerPwd, api.getProjectJobResourcesHandler, map[string]string{"projectKey": proj.Key}, "", nil))
 		require.Equal(t, 200, get(admin, adminPwd, api.getProjectJobResourcesHandler, map[string]string{"projectKey": proj.Key}, "", nil))
+	})
+
+	t.Run("the queue overview is only opened to every user by the configuration", func(t *testing.T) {
+		api.Config.WorkflowV2.QueueOverviewEnabled = false
+		defer func() { api.Config.WorkflowV2.QueueOverviewEnabled = true }()
+		require.Equal(t, 403, get(reader, readerPwd, api.getQueueOverviewHandler, nil, "", nil))
+		require.Equal(t, 403, get(reader, readerPwd, api.getCapacityHandler, nil, "", nil))
+		require.Equal(t, 200, get(admin, adminPwd, api.getQueueOverviewHandler, nil, "", nil))
+		require.Equal(t, 200, get(admin, adminPwd, api.getCapacityHandler, nil, "", nil))
 	})
 }

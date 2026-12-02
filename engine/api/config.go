@@ -44,6 +44,7 @@ func (api *API) configAPIHandler() service.Handler {
 			ProjectCreationDisabled:      api.Config.Project.CreationDisabled,
 			ProjectInfoCreationDisabled:  api.Config.Project.InfoCreationDisabled,
 			ProjectVCSManagementDisabled: api.Config.Project.VCSManagementDisabled,
+			QueueOverviewEnabled:         api.Config.WorkflowV2.QueueOverviewEnabled,
 		}, http.StatusOK)
 	}
 }

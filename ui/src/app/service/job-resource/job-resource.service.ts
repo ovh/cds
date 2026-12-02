@@ -4,7 +4,8 @@ import {
     HatcheryCapacityView,
     JobResourceProjectReport,
     JobResourceReport,
-    JobResourceWaste
+    JobResourceWaste,
+    RegionCapacity
 } from 'app/model/job-resource.model';
 import { Observable } from 'rxjs';
 
@@ -46,5 +47,9 @@ export class JobResourceService {
 
     getHatcheriesCapacity(): Observable<Array<HatcheryCapacityView>> {
         return this._http.get<Array<HatcheryCapacityView>>('/v2/hatchery/capacity');
+    }
+
+    getRegionsCapacity(): Observable<Array<RegionCapacity>> {
+        return this._http.get<Array<RegionCapacity>>('/v2/capacity');
     }
 }
