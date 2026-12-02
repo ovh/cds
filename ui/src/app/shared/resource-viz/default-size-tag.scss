@@ -1,0 +1,20 @@
+@use 'resource-viz' as viz;
+
+@include viz.host-tokens;
+
+:host {
+  display: inline-block;
+}
+
+.tag {
+  margin: 0;
+  cursor: help;
+
+  @include viz.focus-ring;
+}
+
+:host(.dark) .tag {
+  border-color: #595959;
+  background-color: #2e2e2e;
+  color: #d9d9d9;
+}

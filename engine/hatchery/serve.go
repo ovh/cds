@@ -39,7 +39,7 @@ type Common struct {
 	capacityHatchery              hatchery.InterfaceWithModels
 }
 
-// RecordLimitReached keeps the limit until the next capacity report, see job-resource-report.md §1.
+// RecordLimitReached keeps the limit until the next capacity report, see job-resource-report.md §2.
 func (c *Common) RecordLimitReached(limit string) {
 	c.limitsReached.Add(limit)
 }

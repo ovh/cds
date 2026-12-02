@@ -9,8 +9,20 @@ import (
 	"github.com/rockbears/log"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ovh/cds/sdk"
 	"github.com/ovh/cds/sdk/hatchery"
 )
+
+func TestFlavorAllocation(t *testing.T) {
+	a := flavorAllocation("large", flavors.Flavor{Name: "medium", VCPUs: 4, RAM: 15000, Disk: 100})
+	require.Equal(t, sdk.V2JobResourceAllocation{
+		FlavorRequested: "large",
+		Flavor:          "medium",
+		VCPU:            4,
+		Memory:          15000 << 20,
+		Disk:            100 << 30,
+	}, a)
+}
 
 func TestHatcheryOpenstack_ResourceCapacity(t *testing.T) {
 	log.Factory = log.NewTestingWrapper(t)

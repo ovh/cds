@@ -5,6 +5,9 @@ import (
 	"errors"
 	"sort"
 	"sync"
+	"time"
+
+	"github.com/rockbears/log"
 
 	"github.com/ovh/cds/sdk"
 )
@@ -95,4 +98,56 @@ func Capacity(ctx context.Context, h InterfaceWithModels) (sdk.HatcheryCapacity,
 		}
 	}
 	return c, nil
+}
+
+func IsJobV2Spawn(spawnArgs SpawnArguments) bool {
+	return !spawnArgs.RegisterOnly && sdk.IsValidUUID(spawnArgs.JobID)
+}
+
+// SendJobAllocation only logs a failure: it never fails the spawn.
+func SendJobAllocation(ctx context.Context, h Interface, spawnArgs SpawnArguments, allocation sdk.V2JobResourceAllocation) {
+	if !IsJobV2Spawn(spawnArgs) {
+		return
+	}
+	region := spawnArgs.Region
+	if region == "" {
+		region = h.GetRegion()
+	}
+	allocation.Default = UsesDefaultSize(spawnArgs)
+	sendJobResources(ctx, h, region, spawnArgs.JobID, sdk.V2JobResourceHatcheryReport{Allocation: &allocation})
+}
+
+// UsesDefaultSize: a container is sized by its memory, a virtual machine by its flavor.
+func UsesDefaultSize(spawnArgs SpawnArguments) bool {
+	if spawnArgs.Model.ModelV2 != nil && spawnArgs.Model.ModelV2.Type == sdk.WorkerModelTypeDocker {
+		if spawnArgs.Model.Memory != 0 {
+			return false
+		}
+		for _, r := range spawnArgs.Requirements {
+			if r.Type == sdk.MemoryRequirement && r.Value != "" {
+				return false
+			}
+		}
+		return true
+	}
+	return spawnArgs.Model.GetFlavor(spawnArgs.Requirements, "") == ""
+}
+
+func SendJobEndReason(ctx context.Context, h Interface, runJobID, endReason string) {
+	if !sdk.IsValidUUID(runJobID) {
+		return
+	}
+	log.Info(ctx, "job %s ended with reason %q", runJobID, endReason)
+	sendJobResources(ctx, h, h.GetRegion(), runJobID, sdk.V2JobResourceHatcheryReport{EndReason: endReason})
+}
+
+func sendJobResources(ctx context.Context, h Interface, region, runJobID string, report sdk.V2JobResourceHatcheryReport) {
+	if h.CDSClientV2() == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if err := h.CDSClientV2().V2HatcheryJobResources(ctx, region, runJobID, report); err != nil {
+		log.Warn(ctx, "unable to send the resources of job %s: %v", runJobID, err)
+	}
 }

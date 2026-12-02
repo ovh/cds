@@ -1,0 +1,105 @@
+@if (report) {
+  <section class="resources" aria-labelledby="run-job-resources-title">
+    <button type="button" class="header" [attr.aria-expanded]="!closed" aria-controls="run-job-resources-content"
+      (click)="toggle()">
+      <span class="caret">
+        <span nz-icon [nzType]="closed ? 'caret-right' : 'caret-down'" nzTheme="fill" aria-hidden="true"></span>
+      </span>
+      <span class="title" id="run-job-resources-title">Resources</span>
+      @if (!report.finalized && report.usage) {
+        <span class="badge">usage so far</span>
+      }
+    </button>
+    @if (!closed) {
+      <dl class="content" id="run-job-resources-content">
+        <div class="item">
+          <dt>Flavor</dt>
+          <dd>
+            @if (flavorChanged) {
+              <span title="Flavor requested">{{report.allocation.flavor_requested}}</span>
+              <span class="arrow" aria-hidden="true">→</span>
+              <span class="cds-sr-only">provisioned as</span>
+              <span title="Flavor provisioned">{{report.allocation.flavor}}</span>
+            } @else if (flavorName) {
+              <span>{{flavorName}}</span>
+            }
+            @if (sizeParts.length > 0) {
+              <span class="muted">@if (flavorChanged || flavorName) {· }{{sizeParts.join(' · ')}}</span>
+            }
+            @if (report.allocation?.default) {
+              <app-default-size-tag [dark]="true"></app-default-size-tag>
+            }
+          </dd>
+        </div>
+        @if (report.usage) {
+          <div class="item">
+            <dt>CPU</dt>
+            <dd>
+              <span>avg {{format.cores(report.usage.cpu_avg)}}</span>
+              <span>· p95 {{format.cores(report.usage.cpu_p95)}}</span>
+              <span>· max {{format.cores(report.usage.cpu_max)}}</span>
+              @if (report.allocation?.vcpu) {
+                <span class="muted">of {{format.cores(report.allocation.vcpu)}} vCPU
+                  ({{format.percent(report.usage.cpu_p95 / report.allocation.vcpu)}} at p95)</span>
+              } @else {
+                <span class="muted">cores, no CPU limit</span>
+              }
+              @if (running) {
+                <span class="muted">· now {{format.cores(report.usage.cpu_current)}}</span>
+              }
+              @if (report.allocation?.vcpu) {
+                <nz-progress class="meter" aria-hidden="true" nzSize="small" [nzShowInfo]="false" nzStatus="normal"
+                  [nzPercent]="format.boundedPercent(report.usage.cpu_p95, report.allocation.vcpu)"></nz-progress>
+              }
+            </dd>
+          </div>
+          <div class="item">
+            <dt>Memory</dt>
+            <dd>
+              <span>peak {{format.bytes(report.usage.memory_peak)}}</span>
+              @if (memoryAllocated) {
+                <span class="muted">of {{format.bytes(memoryAllocated)}}
+                  ({{format.percent(report.usage.memory_peak / memoryAllocated)}})</span>
+              }
+              @if (running) {
+                <span class="muted">· now {{format.bytes(report.usage.memory_current)}}</span>
+              }
+              @if (report.usage.oom_kills > 0) {
+                <span class="alert"><span nz-icon nzType="warning" nzTheme="outline" aria-hidden="true"></span>
+                  {{report.usage.oom_kills}} OOM kill{{report.usage.oom_kills > 1 ? 's' : ''}}</span>
+              }
+              @if (memoryAllocated) {
+                <nz-progress class="meter" aria-hidden="true" nzSize="small" [nzShowInfo]="false" nzStatus="normal"
+                  [nzPercent]="format.boundedPercent(report.usage.memory_peak, memoryAllocated)"></nz-progress>
+              }
+            </dd>
+          </div>
+        }
+        @if (report.end_reason) {
+          <div class="item">
+            <dt>End reason</dt>
+            <dd>
+              <span class="alert"><span nz-icon [nzType]="format.endReason(report.end_reason).icon" nzTheme="outline"
+                aria-hidden="true"></span> {{format.endReason(report.end_reason).label}}</span>
+            </dd>
+          </div>
+        }
+        <div class="item">
+          <dt>Verdict</dt>
+          <dd>
+            <app-resource-verdict [verdict]="report.verdict" [soFar]="!report.finalized" [dark]="true"></app-resource-verdict>
+          </dd>
+        </div>
+        @if (report.allocation?.host) {
+          <div class="item">
+            <dt>
+              Worker host
+              <app-info-tip [text]="hostHint" [dark]="true"></app-info-tip>
+            </dt>
+            <dd>{{report.allocation.host}}</dd>
+          </div>
+        }
+      </dl>
+    }
+  </section>
+}

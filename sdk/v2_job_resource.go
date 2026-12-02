@@ -1,7 +1,28 @@
 package sdk
 
 import (
+	"database/sql/driver"
+	"encoding/json"
+	"fmt"
 	"time"
+)
+
+// Resource report of a job, see specs/job-resource-report.md.
+
+type V2JobResourceVerdict string
+
+const (
+	V2JobResourceVerdictOOM        V2JobResourceVerdict = "oom"
+	V2JobResourceVerdictUndersized V2JobResourceVerdict = "undersized"
+	V2JobResourceVerdictOversized  V2JobResourceVerdict = "oversized"
+	V2JobResourceVerdictFits       V2JobResourceVerdict = "fits"
+	V2JobResourceVerdictUnknown    V2JobResourceVerdict = "unknown"
+)
+
+const (
+	V2JobResourceEndReasonOOMKilled        = "oom_killed"
+	V2JobResourceEndReasonServiceOOMKilled = "service_oom_killed"
+	V2JobResourceEndReasonError            = "error"
 )
 
 const (
@@ -10,6 +31,177 @@ const (
 	HatcheryLimitMemory   = "memory"
 	HatcheryLimitProvider = "provider"
 )
+
+// V2JobResourceUsage: CPU in cores, memory in bytes, pressures as a 0-1 share of the measured duration.
+type V2JobResourceUsage struct {
+	CPUAvg         float64 `json:"cpu_avg"`
+	CPUP95         float64 `json:"cpu_p95"`
+	CPUMax         float64 `json:"cpu_max"`
+	CPUCurrent     float64 `json:"cpu_current"`
+	MemoryPeak     int64   `json:"memory_peak"`
+	MemoryCurrent  int64   `json:"memory_current"`
+	MemoryLimit    int64   `json:"memory_limit,omitempty"`
+	OOMKills       int64   `json:"oom_kills"`
+	CPUPressure    float64 `json:"cpu_pressure"`
+	MemoryPressure float64 `json:"memory_pressure"`
+}
+
+func (u V2JobResourceUsage) Value() (driver.Value, error) {
+	j, err := json.Marshal(u)
+	return j, WrapError(err, "cannot marshal V2JobResourceUsage")
+}
+
+func (u *V2JobResourceUsage) Scan(src interface{}) error {
+	return scanJSON(src, u, "V2JobResourceUsage")
+}
+
+// V2JobResourceAllocation: memory and disk in bytes, a zero VCPU meaning no CPU limit.
+type V2JobResourceAllocation struct {
+	FlavorRequested string  `json:"flavor_requested,omitempty"`
+	Flavor          string  `json:"flavor,omitempty"`
+	VCPU            float64 `json:"vcpu,omitempty"`
+	Memory          int64   `json:"memory,omitempty"`
+	Disk            int64   `json:"disk,omitempty"`
+	Host            string  `json:"host,omitempty"`
+	// Default is set when the hatchery picked its default size, see job-resource-report.md §1.2.
+	Default bool `json:"default,omitempty"`
+}
+
+func (a V2JobResourceAllocation) Value() (driver.Value, error) {
+	j, err := json.Marshal(a)
+	return j, WrapError(err, "cannot marshal V2JobResourceAllocation")
+}
+
+func (a *V2JobResourceAllocation) Scan(src interface{}) error {
+	return scanJSON(src, a, "V2JobResourceAllocation")
+}
+
+// V2JobResourceHatcheryReport: empty parts leave the stored report untouched.
+type V2JobResourceHatcheryReport struct {
+	Allocation *V2JobResourceAllocation `json:"allocation,omitempty"`
+	EndReason  string                   `json:"end_reason,omitempty"`
+}
+
+type V2JobResourceReport struct {
+	RunJobID      string                  `json:"run_job_id" db:"run_job_id"`
+	WorkflowRunID string                  `json:"workflow_run_id" db:"workflow_run_id"`
+	ProjectKey    string                  `json:"project_key" db:"project_key"`
+	VCSServer     string                  `json:"vcs_server" db:"vcs_server"`
+	Repository    string                  `json:"repository" db:"repository"`
+	WorkflowName  string                  `json:"workflow_name" db:"workflow_name"`
+	RunNumber     int64                   `json:"run_number" db:"run_number"`
+	JobID         string                  `json:"job_id" db:"job_id"`
+	Region        string                  `json:"region" db:"region"`
+	ModelType     string                  `json:"model_type" db:"model_type"`
+	HatcheryName  string                  `json:"hatchery_name" db:"hatchery_name"`
+	Flavor        string                  `json:"flavor" db:"flavor"`
+	Created       time.Time               `json:"created" db:"created"`
+	Started       *time.Time              `json:"started,omitempty" db:"started"`
+	Ended         *time.Time              `json:"ended,omitempty" db:"ended"`
+	Allocation    V2JobResourceAllocation `json:"allocation" db:"allocation"`
+	Usage         *V2JobResourceUsage     `json:"usage,omitempty" db:"usage"`
+	UsageUpdated  *time.Time              `json:"usage_updated,omitempty" db:"usage_updated"`
+	EndReason     string                  `json:"end_reason,omitempty" db:"end_reason"`
+
+	CoreSecondsAllocated float64 `json:"core_seconds_allocated" db:"core_seconds_allocated"`
+	CoreSecondsUsed      float64 `json:"core_seconds_used" db:"core_seconds_used"`
+	// In byte-seconds; Unused is the part above the memory peak.
+	MemorySecondsAllocated float64  `json:"memory_seconds_allocated" db:"memory_seconds_allocated"`
+	MemorySecondsUnused    float64  `json:"memory_seconds_unused" db:"memory_seconds_unused"`
+	CPURatio               *float64 `json:"cpu_ratio,omitempty" db:"cpu_ratio"`
+	MemoryRatio            *float64 `json:"memory_ratio,omitempty" db:"memory_ratio"`
+	// OOMKills: the kills the worker saw, and the ones the hatchery saw, see job-resource-report.md §1.5.
+	OOMKills  int64                `json:"oom_kills" db:"oom_kills"`
+	Verdict   V2JobResourceVerdict `json:"verdict,omitempty" db:"verdict"`
+	Finalized bool                 `json:"finalized" db:"finalized"`
+}
+
+// V2JobResourceThresholds: see job-resource-report.md §1.5.
+type V2JobResourceThresholds struct {
+	OversizedRatio        float64
+	UndersizedMemoryRatio float64
+	UndersizedPressure    float64
+}
+
+// MemoryAllocated falls back on the limit the worker saw.
+func (r V2JobResourceReport) MemoryAllocated() int64 {
+	if r.Allocation.Memory > 0 {
+		return r.Allocation.Memory
+	}
+	if r.Usage != nil {
+		return r.Usage.MemoryLimit
+	}
+	return 0
+}
+
+// ComputeDerived: see job-resource-report.md §1.5.
+func (r *V2JobResourceReport) ComputeDerived(started, ended *time.Time, t V2JobResourceThresholds) {
+	r.Started = started
+	r.Ended = ended
+	r.CoreSecondsAllocated, r.CoreSecondsUsed = 0, 0
+	r.MemorySecondsAllocated, r.MemorySecondsUnused = 0, 0
+	r.CPURatio, r.MemoryRatio = nil, nil
+	r.OOMKills = 0
+	if r.Usage != nil {
+		r.OOMKills = r.Usage.OOMKills
+	}
+	// A worker killed for memory may have reported the kill before dying: it counts once.
+	switch r.EndReason {
+	case V2JobResourceEndReasonOOMKilled:
+		r.OOMKills = max(r.OOMKills, 1)
+	case V2JobResourceEndReasonServiceOOMKilled:
+		r.OOMKills++
+	}
+
+	var duration float64
+	if started != nil && ended != nil && ended.After(*started) {
+		duration = ended.Sub(*started).Seconds()
+	}
+	r.CoreSecondsAllocated = r.Allocation.VCPU * duration
+	mem := r.MemoryAllocated()
+	r.MemorySecondsAllocated = float64(mem) * duration
+
+	if r.Usage != nil {
+		// A zero max or peak is a value the worker could not read, not a measure.
+		if r.Usage.CPUMax > 0 {
+			r.CoreSecondsUsed = r.Usage.CPUAvg * duration
+		}
+		if r.Allocation.VCPU > 0 && r.Usage.CPUMax > 0 {
+			v := r.Usage.CPUP95 / r.Allocation.VCPU
+			r.CPURatio = &v
+		}
+		if mem > 0 && r.Usage.MemoryPeak > 0 {
+			v := float64(r.Usage.MemoryPeak) / float64(mem)
+			r.MemoryRatio = &v
+			if r.Usage.MemoryPeak < mem {
+				r.MemorySecondsUnused = float64(mem-r.Usage.MemoryPeak) * duration
+			}
+		}
+	}
+	r.Verdict = r.computeVerdict(t)
+}
+
+func (r V2JobResourceReport) computeVerdict(t V2JobResourceThresholds) V2JobResourceVerdict {
+	if r.EndReason == V2JobResourceEndReasonOOMKilled || r.EndReason == V2JobResourceEndReasonServiceOOMKilled {
+		return V2JobResourceVerdictOOM
+	}
+	if r.Usage == nil || (r.Usage.CPUMax == 0 && r.Usage.MemoryPeak == 0) {
+		return V2JobResourceVerdictUnknown
+	}
+	if r.Usage.OOMKills > 0 {
+		return V2JobResourceVerdictOOM
+	}
+	if (r.MemoryRatio != nil && *r.MemoryRatio >= t.UndersizedMemoryRatio) ||
+		r.Usage.CPUPressure >= t.UndersizedPressure || r.Usage.MemoryPressure >= t.UndersizedPressure {
+		return V2JobResourceVerdictUndersized
+	}
+	// Without a CPU limit, memory decides alone; a CPU limit with no measure is not oversized.
+	cpuOversized := r.Allocation.VCPU == 0 || (r.CPURatio != nil && *r.CPURatio <= t.OversizedRatio)
+	if !r.Allocation.Default && r.MemoryRatio != nil && *r.MemoryRatio <= t.OversizedRatio && cpuOversized {
+		return V2JobResourceVerdictOversized
+	}
+	return V2JobResourceVerdictFits
+}
 
 // HatcheryCapacity: a zero maximum means no such limit; LimitReached covers the time since the previous report.
 type HatcheryCapacity struct {
@@ -25,8 +217,20 @@ type HatcheryCapacity struct {
 }
 
 type HatcheryCapacityView struct {
-	HatcheryID   string            `json:"hatchery_id"`
-	HatcheryName string            `json:"hatchery_name"`
-	Capacity     *HatcheryCapacity `json:"capacity,omitempty"`
-	Updated      *time.Time        `json:"updated,omitempty"`
+	HatcheryID   string                `json:"hatchery_id"`
+	HatcheryName string                `json:"hatchery_name"`
+	Capacity     *HatcheryCapacity     `json:"capacity,omitempty"`
+	Updated      *time.Time            `json:"updated,omitempty"`
+	Jobs         []V2JobResourceReport `json:"jobs"`
+}
+
+func scanJSON(src interface{}, dest interface{}, name string) error {
+	if src == nil {
+		return nil
+	}
+	source, ok := src.([]byte)
+	if !ok {
+		return WithStack(fmt.Errorf("type assertion .([]byte) failed (%T)", src))
+	}
+	return WrapError(json.Unmarshal(source, dest), "cannot unmarshal %s", name)
 }

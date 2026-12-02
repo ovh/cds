@@ -21,12 +21,14 @@
   --viz-declining: #c98500;
 }
 
+// A host on an always dark surface, as the job panel, carries the `dark` class.
 @mixin host-tokens {
   :host {
     @include light;
   }
 
-  :host-context(.night) {
+  :host-context(.night),
+  :host(.dark) {
     @include night;
   }
 }

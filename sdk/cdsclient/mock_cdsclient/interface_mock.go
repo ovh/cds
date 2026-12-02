@@ -2928,6 +2928,20 @@ func (mr *MockHatcheryServiceClientMockRecorder) V2ConfigCDN() *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "V2ConfigCDN", reflect.TypeOf((*MockHatcheryServiceClient)(nil).V2ConfigCDN))
 }
 
+// V2HatcheryJobResources mocks base method.
+func (m *MockHatcheryServiceClient) V2HatcheryJobResources(ctx context.Context, region, runJobID string, report sdk.V2JobResourceHatcheryReport) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "V2HatcheryJobResources", ctx, region, runJobID, report)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// V2HatcheryJobResources indicates an expected call of V2HatcheryJobResources.
+func (mr *MockHatcheryServiceClientMockRecorder) V2HatcheryJobResources(ctx, region, runJobID, report any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "V2HatcheryJobResources", reflect.TypeOf((*MockHatcheryServiceClient)(nil).V2HatcheryJobResources), ctx, region, runJobID, report)
+}
+
 // V2HatcheryReleaseJob mocks base method.
 func (m *MockHatcheryServiceClient) V2HatcheryReleaseJob(ctx context.Context, regionName, jobRunID string) error {
 	m.ctrl.T.Helper()
@@ -5407,6 +5421,20 @@ func NewMockV2WorkerClient(ctrl *gomock.Controller) *MockV2WorkerClient {
 // EXPECT returns an object that allows the caller to indicate expected use.
 func (m *MockV2WorkerClient) EXPECT() *MockV2WorkerClientMockRecorder {
 	return m.recorder
+}
+
+// V2WorkerJobResources mocks base method.
+func (m *MockV2WorkerClient) V2WorkerJobResources(ctx context.Context, region, runJobID string, usage sdk.V2JobResourceUsage) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "V2WorkerJobResources", ctx, region, runJobID, usage)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// V2WorkerJobResources indicates an expected call of V2WorkerJobResources.
+func (mr *MockV2WorkerClientMockRecorder) V2WorkerJobResources(ctx, region, runJobID, usage any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "V2WorkerJobResources", reflect.TypeOf((*MockV2WorkerClient)(nil).V2WorkerJobResources), ctx, region, runJobID, usage)
 }
 
 // V2WorkerProjectGetKey mocks base method.
@@ -13738,6 +13766,20 @@ func (m *MockV2WorkerInterface) V2QueueWorkerTakeJob(ctx context.Context, region
 func (mr *MockV2WorkerInterfaceMockRecorder) V2QueueWorkerTakeJob(ctx, region, runJobID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "V2QueueWorkerTakeJob", reflect.TypeOf((*MockV2WorkerInterface)(nil).V2QueueWorkerTakeJob), ctx, region, runJobID)
+}
+
+// V2WorkerJobResources mocks base method.
+func (m *MockV2WorkerInterface) V2WorkerJobResources(ctx context.Context, region, runJobID string, usage sdk.V2JobResourceUsage) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "V2WorkerJobResources", ctx, region, runJobID, usage)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// V2WorkerJobResources indicates an expected call of V2WorkerJobResources.
+func (mr *MockV2WorkerInterfaceMockRecorder) V2WorkerJobResources(ctx, region, runJobID, usage any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "V2WorkerJobResources", reflect.TypeOf((*MockV2WorkerInterface)(nil).V2WorkerJobResources), ctx, region, runJobID, usage)
 }
 
 // V2WorkerProjectGetKey mocks base method.

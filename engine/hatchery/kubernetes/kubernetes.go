@@ -391,6 +391,10 @@ func (h *HatcheryKubernetes) SpawnWorker(ctx context.Context, spawnArgs hatchery
 		},
 	}
 
+	if hatchery.IsJobV2Spawn(spawnArgs) {
+		podSchema.ObjectMeta.Labels[hatchery.LabelServiceRunJobID] = spawnArgs.JobID
+	}
+
 	// Set custom annotation on pod if needed
 	for _, a := range h.Config.CustomAnnotations {
 		if a.Key != "" && a.Value != "" {
@@ -519,6 +523,8 @@ func (h *HatcheryKubernetes) SpawnWorker(ctx context.Context, spawnArgs hatchery
 		return sdk.WithStack(err)
 	}
 	log.Debug(ctx, "hatchery> kubernetes> SpawnWorker> %s > Pod created", spawnArgs.WorkerName)
+
+	hatchery.SendJobAllocation(ctx, h, spawnArgs, containerAllocation(podSchema.Spec.Containers[0]))
 	return nil
 }
 

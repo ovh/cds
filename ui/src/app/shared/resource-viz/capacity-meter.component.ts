@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, Input } from '@angular/core';
 
-/** Drawn against the limit, never against the data, see job-resource-report.md §4.2. */
+/** Drawn against the limit, never against the data, see job-resource-report.md §5.2. */
 @Component({
     standalone: false,
     selector: 'app-capacity-meter',

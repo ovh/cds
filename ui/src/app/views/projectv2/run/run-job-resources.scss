@@ -1,0 +1,120 @@
+// Drawn like the blocks of the job panel around it, which is dark whatever the theme.
+:host {
+  display: block;
+  font-size: 12px;
+  line-height: 21px;
+  font-family: monospace;
+}
+
+.header {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  width: 100%;
+  min-height: 25px;
+  padding: 0 8px 0 0;
+  border: none;
+  background-color: #2B2B2B;
+  color: inherit;
+  font: inherit;
+  line-height: 25px;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover {
+    background-color: #444444;
+  }
+
+  &:focus-visible {
+    outline: 2px solid #FFFF91;
+    outline-offset: -2px;
+  }
+
+  .caret {
+    width: 65px;
+    padding-left: 3px;
+    color: #B4B4B4;
+  }
+
+  .title {
+    flex: 1;
+    color: #FFFF91;
+  }
+
+  .badge {
+    height: 15px;
+    padding: 2px 4px;
+    border-radius: 6px;
+    background-color: #505050;
+    color: #dddddd;
+    font-size: 11px;
+    line-height: 11px;
+  }
+}
+
+.content {
+  margin: 0;
+  padding: 4px 8px 8px 65px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+
+  .item {
+    display: flex;
+    flex-direction: row;
+    gap: 8px;
+  }
+
+  dt {
+    flex: 0 0 104px;
+    color: #B4B4B4;
+    font-weight: normal;
+  }
+
+  dd {
+    flex: 1;
+    margin: 0;
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 6px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .muted {
+    color: #B4B4B4;
+  }
+
+  .arrow {
+    color: #B4B4B4;
+  }
+
+  .alert {
+    color: #ffa39e;
+  }
+
+  // ng-zorro wrappers are inline blocks with a text line height: flattened so the bar is centred.
+  .meter {
+    display: block;
+    flex: 1 0 80px;
+    max-width: 160px;
+    line-height: 0;
+
+    ::ng-deep .ant-progress,
+    ::ng-deep .ant-progress-outer {
+      display: block;
+      line-height: 0;
+    }
+
+    ::ng-deep .ant-progress-inner {
+      display: block;
+      background-color: rgba(180, 180, 180, 0.25);
+    }
+
+    ::ng-deep .ant-progress-bg {
+      background-color: #3987e5;
+    }
+  }
+}

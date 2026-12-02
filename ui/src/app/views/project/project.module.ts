@@ -51,6 +51,7 @@ import { RunTriggerComponent } from '../projectv2/run/run-trigger.component';
 import { RunHookComponent } from '../projectv2/run/run-hook.component';
 import { RunInfoComponent } from '../projectv2/run/run-info.component';
 import { RunJobComponent } from '../projectv2/run/run-job.component';
+import { RunJobResourcesComponent } from '../projectv2/run/run-job-resources.component';
 import { RunResultComponent } from '../projectv2/run/run-result.component';
 import { RunResultsComponent } from '../projectv2/run/run-results.component';
 import { RunSourcesComponent } from '../projectv2/run/run-sources.component';
@@ -109,6 +110,7 @@ import { TimelineModule } from '../../../../libs/timeline/src/public-api';
         RunHookComponent,
         RunInfoComponent,
         RunJobComponent,
+        RunJobResourcesComponent,
         RunResultComponent,
         RunResultsComponent,
         RunSourcesComponent,

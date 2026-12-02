@@ -482,6 +482,7 @@ func (h *HatcherySwarm) SpawnWorker(ctx context.Context, spawnArgs hatchery.Spaw
 		return err
 	}
 
+	hatchery.SendJobAllocation(ctx, h, spawnArgs, containerAllocation(memory, h.Config.DefaultCPU, dockerClient.name))
 	return nil
 }
 

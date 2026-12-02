@@ -24,6 +24,12 @@ func (c *hatcheryClient) GetWorkerModel(ctx context.Context, projKey string, vcs
 	return &wm, nil
 }
 
+func (c *hatcheryClient) V2HatcheryJobResources(ctx context.Context, region, runJobID string, report sdk.V2JobResourceHatcheryReport) error {
+	path := fmt.Sprintf("/v2/queue/%s/job/%s/hatchery/resources", region, runJobID)
+	_, err := c.PostJSON(ctx, path, &report, nil)
+	return err
+}
+
 func (c *hatcheryClient) HatcheryCapacity(ctx context.Context, capacity sdk.HatcheryCapacity) error {
 	_, err := c.PostJSON(ctx, "/v2/hatchery/capacity", &capacity, nil)
 	return err
