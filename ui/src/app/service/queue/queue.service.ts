@@ -9,6 +9,8 @@ export class V2QueueStats {
     by_status: Array<V2QueueCount>;
     by_project: Array<V2QueueCount>;
     by_hatchery: Array<V2QueueCount>;
+    /** Legacy jobs have no region. */
+    by_region?: Array<V2QueueCount>;
 }
 
 export class V2QueueCount {

@@ -1,19 +1,9 @@
 <app-breadcrumb [path]="path"></app-breadcrumb>
 
-<div class="mine">
-  <div class="part-header">
-    @if (seesAll) {
-      <h2><span nz-icon nzType="unordered-list" nzTheme="outline" aria-hidden="true"></span>All jobs
-        <app-info-tip text="You can see every job of the queue; pick a status to list its jobs"></app-info-tip></h2>
-    } @else {
-      <h2><span nz-icon nzType="user" nzTheme="outline" aria-hidden="true"></span>Your jobs
-        <app-info-tip text="The jobs of the projects you can read, in the regions you can run on; pick a status to list its jobs"></app-info-tip></h2>
-    }
+<div class="content">
+  <div class="queues">
+    <app-queue-v1 [search]="searchLegacy" (searchChange)="searchLegacyChange($event)"></app-queue-v1>
+    <app-queue-v2 [search]="search" [pageIndex]="pageIndex" (searchChange)="searchChange($event)"
+      (pageIndexChange)="pageIndexChange($event)"></app-queue-v2>
   </div>
-</div>
-
-<div class="queues">
-  <app-queue-v1 [search]="searchLegacy" (searchChange)="searchLegacyChange($event)"></app-queue-v1>
-  <app-queue-v2 [search]="search" [pageIndex]="pageIndex" (searchChange)="searchChange($event)"
-    (pageIndexChange)="pageIndexChange($event)"></app-queue-v2>
 </div>

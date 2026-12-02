@@ -17,7 +17,6 @@ import { QueueV1Component } from './queue/queue-v1.component';
 import { QueueV2Component } from './queue/queue-v2.component';
 import { QueueStatusComponent } from './queue/queue-status.component';
 import { QueueStatsComponent } from './queue/queue-stats.component';
-import { QueueStatusCountsComponent } from './queue/queue-status-counts.component';
 import { SettingsComponent } from './settings.component';
 import { SettingsRouting } from './settings.routing';
 import { ConsumerCreateModalComponent } from './user/consumer-create-modal/consumer-create-modal.component';
@@ -73,7 +72,6 @@ import { WorkflowTemplateListComponent } from './workflow-template/list/workflow
         QueueV2Component,
         QueueStatusComponent,
         QueueStatsComponent,
-        QueueStatusCountsComponent,
         ScopeDetailComponent
     ],
     imports: [
