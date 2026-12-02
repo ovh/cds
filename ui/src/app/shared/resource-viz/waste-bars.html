@@ -1,0 +1,54 @@
+@if (bars.length > 0) {
+  <ol class="rows">
+    @for (bar of bars; track trackBar(bar)) {
+      <li class="row">
+        <div class="name">
+          <a class="title" [routerLink]="bar.row.link" [queryParams]="bar.row.queryParams"
+            [queryParamsHandling]="paramsHandling" [title]="bar.row.linkTitle">{{bar.row.title}}</a>
+          <span class="context" [title]="bar.row.context + ' · ' + format.flavor(bar.row.flavor)">
+            {{bar.row.context}} · {{format.flavor(bar.row.flavor)}}</span>
+        </div>
+        <div class="track" tabindex="0" role="img" [attr.aria-label]="bar.description"
+          nz-tooltip [nzTooltipTitle]="details" [nzTooltipTrigger]="null" [nzTooltipVisible]="active === bar"
+          nzTooltipPlacement="top" (mouseenter)="show(bar)" (mouseleave)="hide(bar)" (focus)="show(bar)"
+          (blur)="hide(bar)" (keydown.escape)="hide(bar)">
+          @if (bar.usedWidth > 0) {
+            <span class="used" [class.end]="bar.unusedWidth === 0" [style.width.%]="bar.usedWidth"></span>
+          }
+          @if (bar.unusedWidth > 0) {
+            <span class="unused" [class.after]="bar.usedWidth > 0" [style.width.%]="bar.unusedWidth"></span>
+          }
+        </div>
+        <div class="figure">
+          <strong>{{texts.figure(bar.wasted)}}</strong>
+          <span class="unit">{{texts.unit}} {{texts.wasted}}</span>
+        </div>
+        <div class="verdict">
+          @if (bar.dominant) {
+            <app-resource-verdict [verdict]="bar.dominant.verdict" [suffix]="bar.dominant.share"></app-resource-verdict>
+          }
+        </div>
+      </li>
+    }
+  </ol>
+
+  @if (ranked.length > limit) {
+    <button nz-button nzType="link" nzSize="small" class="more" type="button" (click)="toggle()"
+      [attr.aria-expanded]="expanded">
+      {{expanded ? 'Show the first ' + limit : 'Show all ' + ranked.length}}
+    </button>
+  }
+} @else {
+  <nz-empty nzNotFoundImage="simple" [nzNotFoundContent]="emptyText"></nz-empty>
+}
+
+<ng-template #details>
+  @if (active) {
+    <div class="details">
+      <div><strong>{{texts.figure(active.wasted)}}</strong> {{texts.hours}} reserved and {{texts.wasted}}</div>
+      <div><strong>{{texts.figure(active.row.used)}}</strong> {{texts.usedVerb}} of {{texts.figure(active.row.allocated)}}
+        reserved ({{active.usedShare}})</div>
+      <div><strong>{{active.row.runs}}</strong> run{{active.row.runs === 1 ? '' : 's'}} on {{format.flavor(active.row.flavor)}}</div>
+    </div>
+  }
+</ng-template>

@@ -7,6 +7,7 @@ import { ProjectComponent } from './project.component';
 import { ProjectV2ExploreComponent } from '../projectv2/explore/explore.component';
 import { ProjectV2RunListComponent } from '../projectv2/run-list/run-list.component';
 import { ProjectV2RunComponent } from '../projectv2/run/run.component';
+import { ProjectV2ResourcesComponent } from '../projectv2/resources/resources.component';
 import { ProjectSettingsComponent } from './settings/settings.component';
 import { ProjectExistsGuard, ProjectGuard, ProjectV2Guard } from 'app/views/project/project.guard';
 import { ProjectV2ExploreOverviewComponent } from '../projectv2/explore/explore-overview.component';
@@ -128,6 +129,12 @@ const projectRoutes: Routes = [
                                 component: ProjectV2RunComponent
                             }
                         ]
+                    },
+                    {
+                        path: 'resources',
+                        canActivate: [ProjectV2Guard],
+                        component: ProjectV2ResourcesComponent,
+                        data: { title: '{key} • Resources' }
                     }
                 ]
             }

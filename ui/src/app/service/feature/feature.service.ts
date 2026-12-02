@@ -5,7 +5,8 @@ import { Observable } from 'rxjs';
 
 export enum FeatureNames {
     WorkflowRetentionPolicy = 'workflow-retention-policy',
-    WorkflowRetentionMaxRuns = 'workflow-retention-maxruns'
+    WorkflowRetentionMaxRuns = 'workflow-retention-maxruns',
+    JobResourceReport = 'job-resource-report'
 }
 
 @Injectable()

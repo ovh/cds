@@ -4,8 +4,10 @@ import (
 	"context"
 	"net/http"
 	"sort"
+	"strconv"
 	"time"
 
+	"github.com/go-gorp/gorp"
 	"github.com/gorilla/mux"
 	"github.com/rockbears/log"
 	"go.opencensus.io/stats"
@@ -14,6 +16,7 @@ import (
 	"github.com/ovh/cds/engine/api/database/gorpmapping"
 	"github.com/ovh/cds/engine/api/hatchery"
 	"github.com/ovh/cds/engine/api/workflow_v2"
+	"github.com/ovh/cds/engine/cache"
 	"github.com/ovh/cds/engine/featureflipping"
 	"github.com/ovh/cds/engine/service"
 	"github.com/ovh/cds/sdk"
@@ -52,7 +55,7 @@ func (api *API) withProvisionalVerdict(r sdk.V2JobResourceReport) sdk.V2JobResou
 	return r
 }
 
-// jobResourceReportEnabled gates the job report, see job-resource-report.md §4.1.
+// jobResourceReportEnabled gates the job report and the project page, see job-resource-report.md §4.1.
 func (api *API) jobResourceReportEnabled(ctx context.Context, projectKey string) error {
 	if isAdmin(ctx) || isMaintainer(ctx) {
 		return nil
@@ -164,6 +167,133 @@ func (api *API) getWorkflowRunJobResourcesHandler() ([]service.RbacChecker, serv
 		}
 }
 
+func parseJobResourcePeriod(req *http.Request) (time.Time, time.Time, error) {
+	until := time.Now()
+	since := until.Add(-7 * 24 * time.Hour)
+	q := req.URL.Query()
+	if s := q.Get("since"); s != "" {
+		t, err := time.Parse(time.RFC3339, s)
+		if err != nil {
+			return since, until, sdk.NewErrorFrom(sdk.ErrWrongRequest, "invalid since date %q", s)
+		}
+		since = t
+	}
+	if s := q.Get("until"); s != "" {
+		t, err := time.Parse(time.RFC3339, s)
+		if err != nil {
+			return since, until, sdk.NewErrorFrom(sdk.ErrWrongRequest, "invalid until date %q", s)
+		}
+		until = t
+	}
+	if !since.Before(until) {
+		return since, until, sdk.NewErrorFrom(sdk.ErrWrongRequest, "since must be before until")
+	}
+	return since, until, nil
+}
+
+func (api *API) getProjectJobResourcesHandler() ([]service.RbacChecker, service.Handler) {
+	return service.RBAC(api.projectRead),
+		func(ctx context.Context, w http.ResponseWriter, req *http.Request) error {
+			if err := api.jobResourceReportEnabled(ctx, mux.Vars(req)["projectKey"]); err != nil {
+				return err
+			}
+			since, until, err := parseJobResourcePeriod(req)
+			if err != nil {
+				return err
+			}
+			f := workflow_v2.JobResourceAggregateFilters{
+				ProjectKey: mux.Vars(req)["projectKey"],
+				Workflow:   req.URL.Query().Get("workflow"),
+				Flavor:     req.URL.Query().Get("flavor"),
+				Since:      since,
+				Until:      until,
+				Limit:      1000,
+				All:        req.URL.Query().Get("all") == "true",
+			}
+			// Its own bound, whatever the connection statement timeout: a big project holds many reports.
+			tx, err := api.mustDB().Begin()
+			if err != nil {
+				return sdk.WithStack(err)
+			}
+			defer tx.Rollback() // nolint
+			if _, err := tx.Exec(`SET LOCAL statement_timeout = '10s'`); err != nil {
+				return sdk.WithStack(err)
+			}
+			res, err := workflow_v2.ReportJobResources(ctx, tx, f)
+			if err != nil {
+				return err
+			}
+			return service.WriteJSON(w, res, http.StatusOK)
+		}
+}
+
+const jobResourceRankingCacheDuration = 5 * time.Minute
+
+func (api *API) getJobResourcesRankingHandler() ([]service.RbacChecker, service.Handler) {
+	return service.RBAC(api.globalHatcheryManage),
+		func(ctx context.Context, w http.ResponseWriter, req *http.Request) error {
+			since, until, err := parseJobResourcePeriod(req)
+			if err != nil {
+				return err
+			}
+			limit := 100
+			if s := req.URL.Query().Get("limit"); s != "" {
+				limit, err = strconv.Atoi(s)
+				if err != nil || limit < 1 || limit > 500 {
+					return sdk.NewErrorFrom(sdk.ErrWrongRequest, "limit must be between 1 and 500")
+				}
+			}
+			// Rounded so that nearby requests share one cache entry.
+			since = since.Truncate(jobResourceRankingCacheDuration)
+			until = until.Truncate(jobResourceRankingCacheDuration).Add(jobResourceRankingCacheDuration)
+			f := workflow_v2.JobResourceAggregateFilters{
+				Since:              since,
+				Until:              until,
+				Limit:              limit,
+				SortByMemory:       req.URL.Query().Get("waste") == "memory",
+				WithoutMemoryRatio: true,
+			}
+			period := []string{strconv.FormatInt(since.Unix(), 10), strconv.FormatInt(until.Unix(), 10)}
+
+			// The totals do not depend on what the ranking is sorted on.
+			summary, err := cachedFor(ctx, api.Cache, cache.Key(append([]string{"job_resource", "totals"}, period...)...), jobResourceRankingCacheDuration,
+				func() (sdk.V2JobResourceSummary, error) {
+					return readJobResourcesForRanking(ctx, api, func(tx gorp.SqlExecutor) (sdk.V2JobResourceSummary, error) {
+						return workflow_v2.SumJobResourceReports(ctx, tx, f)
+					})
+				})
+			if err != nil {
+				return err
+			}
+			res, err := cachedFor(ctx, api.Cache, cache.Key(append([]string{"job_resource", "ranking"}, append(period, strconv.Itoa(limit), strconv.FormatBool(f.SortByMemory))...)...), jobResourceRankingCacheDuration,
+				func() (sdk.V2JobResourceProjectReport, error) {
+					return readJobResourcesForRanking(ctx, api, func(tx gorp.SqlExecutor) (sdk.V2JobResourceProjectReport, error) {
+						jobs, pairs, err := workflow_v2.AggregateJobResourceReports(ctx, tx, f)
+						return sdk.V2JobResourceProjectReport{Jobs: jobs, Truncated: max(0, pairs-int64(len(jobs)))}, err
+					})
+				})
+			if err != nil {
+				return err
+			}
+			res.Summary = summary
+			return service.WriteJSON(w, res, http.StatusOK)
+		}
+}
+
+// readJobResourcesForRanking reads every report of the period, hence the longer statement timeout.
+func readJobResourcesForRanking[T any](ctx context.Context, api *API, read func(tx gorp.SqlExecutor) (T, error)) (T, error) {
+	var res T
+	tx, err := api.mustDB().Begin()
+	if err != nil {
+		return res, sdk.WithStack(err)
+	}
+	defer tx.Rollback() // nolint
+	if _, err := tx.Exec(`SET LOCAL statement_timeout = '30s'`); err != nil {
+		return res, sdk.WithStack(err)
+	}
+	return read(tx)
+}
+
 func (api *API) getHatcheriesCapacityHandler() ([]service.RbacChecker, service.Handler) {
 	return service.RBAC(api.globalHatcheryManage),
 		func(ctx context.Context, w http.ResponseWriter, req *http.Request) error {
@@ -216,6 +346,24 @@ func (api *API) loadHatcheriesCapacity(ctx context.Context) ([]sdk.HatcheryCapac
 	}
 	sort.Slice(views, func(i, j int) bool { return views[i].HatcheryName < views[j].HatcheryName })
 	return views, nil
+}
+
+// cachedFor shares a result for d; a cache failure only costs a recomputation.
+func cachedFor[T any](ctx context.Context, store cache.Store, key string, d time.Duration, load func() (T, error)) (T, error) {
+	var res T
+	if found, err := store.Get(key, &res); err != nil {
+		log.ErrorWithStackTrace(ctx, err)
+	} else if found {
+		return res, nil
+	}
+	res, err := load()
+	if err != nil {
+		return res, err
+	}
+	if err := store.SetWithDuration(key, res, d); err != nil {
+		log.ErrorWithStackTrace(ctx, err)
+	}
+	return res, nil
 }
 
 // Labels never carry a project, workflow or job, see job-resource-report.md §3.3.

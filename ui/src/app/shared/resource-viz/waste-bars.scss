@@ -1,0 +1,142 @@
+@use 'resource-viz' as viz;
+
+@include viz.host-tokens;
+@include viz.readable-secondary-texts;
+
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  color: var(--viz-text);
+  container-type: inline-size;
+}
+
+// The columns are shared by every row, so that the bars start on one baseline and the figures align.
+.rows {
+  display: grid;
+  grid-template-columns: minmax(120px, 30%) minmax(80px, 1fr) max-content max-content;
+  column-gap: 12px;
+  row-gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  min-height: 40px;
+}
+
+.name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.3;
+
+  .title {
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+
+    &:focus-visible {
+      outline: 2px solid var(--viz-focus);
+      outline-offset: 1px;
+    }
+  }
+
+  .context {
+    color: var(--viz-text-secondary);
+    font-size: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.track {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  height: 24px;
+  min-width: 0;
+  border-radius: 2px;
+  cursor: default;
+
+  span {
+    flex: 0 1 auto;
+    height: 14px;
+  }
+
+  .used {
+    background-color: var(--viz-used);
+
+    &.end {
+      border-radius: 0 4px 4px 0;
+    }
+  }
+
+  // The fill is too close to the page to show the extent alone: the edge does, at 3:1 or more.
+  .unused {
+    background-color: var(--viz-unused);
+    box-shadow: inset 0 0 0 1px var(--viz-unused-edge);
+    border-radius: 0 4px 4px 0;
+
+    &.after {
+      margin-left: 2px;
+    }
+  }
+
+  &:hover span,
+  &:focus-visible span {
+    filter: brightness(1.12);
+  }
+
+  @include viz.focus-ring;
+}
+
+.figure {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+
+  .unit {
+    margin-left: 4px;
+    color: var(--viz-text-secondary);
+    font-size: 12px;
+  }
+}
+
+.verdict {
+  min-width: 0;
+}
+
+.more {
+  align-self: flex-start;
+  padding-left: 0;
+}
+
+.details {
+  font-variant-numeric: tabular-nums;
+}
+
+// Narrow: the name above, the bar and its figure on one line, the verdict under them.
+@container (max-width: 520px) {
+  .rows {
+    grid-template-columns: minmax(0, 1fr) max-content;
+    row-gap: 12px;
+  }
+
+  .row {
+    row-gap: 2px;
+  }
+
+  .name,
+  .verdict {
+    grid-column: 1 / -1;
+  }
+}
