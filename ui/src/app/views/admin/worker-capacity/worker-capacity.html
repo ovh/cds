@@ -1,0 +1,60 @@
+<div class="wrapper">
+  <app-breadcrumb [path]="path"></app-breadcrumb>
+  <app-scrollview class="scrollview">
+    <div class="content">
+      <div class="header">
+        <h2>Hatcheries
+          <app-info-tip text="Why not more workers: the limits of each hatchery and what it consumes of them. Refreshed every 30 seconds."></app-info-tip></h2>
+        <button nz-button nzSize="small" [nzLoading]="loading" (click)="load()" title="Refresh the hatcheries"
+          aria-label="Refresh the hatcheries"><span nz-icon nzType="reload" aria-hidden="true"></span></button>
+      </div>
+
+      @if (loaded && cards.length === 0) {
+        <nz-empty nzNotFoundContent="No hatchery reported its capacity"></nz-empty>
+      }
+
+      <div nz-row [nzGutter]="[16, 16]">
+        @for (card of cards; track trackCard(card)) {
+          <div nz-col class="cell" [nzXs]="24" [nzLg]="12" [nzXl]="8" [nzXXl]="6">
+            <nz-card class="hatchery" nzSize="small" [class.declining]="card.declining" [nzTitle]="cardTitle">
+              <ng-template #cardTitle>
+                <div class="card-title">
+                  <h3 [id]="'hatchery-' + card.view.hatchery_id" [title]="card.view.hatchery_name">{{card.view.hatchery_name}}</h3>
+                  @if (card.view.capacity) {
+                    <nz-tag>{{card.view.capacity.model_type}}</nz-tag>
+                  }
+                </div>
+              </ng-template>
+
+              <section class="card-body" [attr.aria-labelledby]="'hatchery-' + card.view.hatchery_id">
+                <div class="where">
+                  @if (card.view.capacity) {
+                    <span class="region"><span nz-icon nzType="environment" nzTheme="outline" aria-hidden="true"></span>
+                      <span class="cds-sr-only">region </span>{{card.view.capacity.region}}</span>
+                  }
+                  @if (card.view.updated) {
+                    <span>updated <app-date-from-now [value]="card.view.updated"></app-date-from-now></span>
+                  }
+                </div>
+
+                @if (card.declining) {
+                  <nz-alert class="declining-alert" nzType="warning" nzShowIcon
+                    [nzMessage]="'Declining jobs: ' + card.declining + ' reached'"></nz-alert>
+                }
+
+                @if (!card.view.capacity) {
+                  <div class="muted">No capacity reported</div>
+                } @else {
+                  @for (m of card.meters; track m.key) {
+                    <app-capacity-meter [label]="m.label" [value]="m.value" [percent]="m.percent"
+                      [unlimited]="m.unlimited" [reached]="m.reached" [over]="m.over"></app-capacity-meter>
+                  }
+                }
+              </section>
+            </nz-card>
+          </div>
+        }
+      </div>
+    </div>
+  </app-scrollview>
+</div>

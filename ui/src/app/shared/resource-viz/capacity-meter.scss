@@ -1,0 +1,58 @@
+@use 'resource-viz' as viz;
+
+@include viz.host-tokens;
+
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  color: var(--viz-text);
+}
+
+.head {
+  display: flex;
+  flex-direction: row;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+
+  .label {
+    color: var(--viz-text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .value {
+    flex: 0 0 auto;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+}
+
+.bar {
+  display: block;
+  line-height: 0;
+
+  ::ng-deep .ant-progress {
+    line-height: 0;
+  }
+
+  // The line sits in no text line, so that it takes its own height and nothing more.
+  ::ng-deep .ant-progress-outer {
+    display: block;
+  }
+
+  ::ng-deep .ant-progress-inner {
+    vertical-align: top;
+  }
+}
+
+.reached {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 500;
+  color: var(--viz-alert-text);
+}

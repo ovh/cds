@@ -186,6 +186,9 @@ func (h *HatcheryOpenstack) SpawnWorker(ctx context.Context, spawnArgs hatchery.
 				log.Warn(ctx, "SpawnWorker> Unable to create server: name:%s flavor:%s image:%s metadata:%v networks:%s err:%v body:%s - Try %d/%d", spawnArgs.WorkerName, flavor.ID, imageID, meta, networks, err, r.Body, try, maxTries)
 				continue
 			}
+			if strings.Contains(err.Error(), "Quota exceeded") {
+				hatchery.RecordLimitReached(h, sdk.HatcheryLimitProvider)
+			}
 			return fmt.Errorf("SpawnWorker> Unable to create server: name:%s flavor:%s image:%s metadata:%v networks:%s err:%v body:%s", spawnArgs.WorkerName, flavor.ID, imageID, meta, networks, err, r.Body)
 		}
 		log.Debug(ctx, "SpawnWorker> Created Server ID: %s", server.ID)
@@ -212,6 +215,7 @@ func (h *HatcheryOpenstack) checkSpawnLimits(ctx context.Context, flavor flavors
 	existingServers := h.getServers(ctx)
 	// MaxWorker=0 means unlimited (Amendment B for vSphere hatchery)
 	if h.Configuration().Provision.MaxWorker > 0 && len(existingServers) >= h.Configuration().Provision.MaxWorker {
+		hatchery.RecordLimitReached(h, sdk.HatcheryLimitWorkers)
 		return sdk.WithStack(fmt.Errorf("MaxWorker limit (%d) reached", h.Configuration().Provision.MaxWorker))
 	}
 
@@ -226,6 +230,7 @@ func (h *HatcheryOpenstack) checkSpawnLimits(ctx context.Context, flavor flavors
 			}
 		}
 		if totalCPUsUsed+flavor.VCPUs > h.Config.MaxCPUs {
+			hatchery.RecordLimitReached(h, sdk.HatcheryLimitVCPU)
 			return sdk.WithStack(fmt.Errorf("MaxCPUs limit (%d) reached", h.Config.MaxCPUs))
 		}
 	}
@@ -239,6 +244,7 @@ func (h *HatcheryOpenstack) checkSpawnLimits(ctx context.Context, flavor flavors
 			minCPUsNeededToStart := flavor.VCPUs + h.Config.CountSmallerFlavorToKeep*smallerFlavor.VCPUs
 			countCPUsLeft := int(math.Max(.0, float64(h.Config.MaxCPUs-totalCPUsUsed))) // Set zero as min value in case that the limit changed and count of used greater than max count
 			if minCPUsNeededToStart > countCPUsLeft {
+				hatchery.RecordLimitReached(h, sdk.HatcheryLimitVCPU)
 				return sdk.WithStack(fmt.Errorf("CountSmallerFlavorToKeep limit reached, can't start model %s with flavor %s that requires %d CPUs. Smaller flavor is %s and need %d CPUs. There are currently %d/%d left CPUs",
 					model.GetFullPath(), flavor.Name, flavor.VCPUs, smallerFlavor.Name, smallerFlavor.VCPUs, countCPUsLeft, h.Config.MaxCPUs))
 			}

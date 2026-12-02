@@ -1,0 +1,88 @@
+@use '../../../shared/resource-viz/resource-viz' as viz;
+
+@include viz.host-tokens;
+@include viz.readable-secondary-texts;
+
+.content {
+  color: var(--viz-text);
+}
+
+.header {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 16px;
+
+  h2 {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+  }
+}
+
+.muted {
+  color: var(--viz-text-secondary);
+}
+
+// The cards of a row share its height.
+.cell {
+  display: flex;
+}
+
+.hatchery {
+  flex: 1;
+  min-width: 0;
+
+  // A hatchery declining jobs is outlined: its alert says so, the border only repeats it.
+  &.declining {
+    border-color: var(--viz-declining);
+  }
+}
+
+.card-title {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+
+  h3 {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  nz-tag {
+    margin: 0;
+  }
+}
+
+.card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.where {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  color: var(--viz-text-secondary);
+  font-size: 12px;
+
+  .region {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+}

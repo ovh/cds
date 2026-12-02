@@ -268,6 +268,7 @@ import { NzSpaceModule } from 'ng-zorro-antd/space';
 import { RepositoryRefSelectComponent } from './repository-ref-selector/repository-ref-select.component';
 import { InputFilterComponent } from './input/input-filter.component';
 import { ListToolbarComponent } from './list-toolbar/list-toolbar.component';
+import { CapacityMeterComponent } from './resource-viz/capacity-meter.component';
 import { InfoTipComponent } from './info-tip/info-tip.component';
 
 const ngZorroConfig: NzConfig = {
@@ -488,6 +489,7 @@ const icons: IconDefinition[] = [
         RequirementsListComponent,
         RequirementsValueComponent,
         ResizablePanelComponent,
+        CapacityMeterComponent,
         InfoTipComponent,
         SafeHtmlPipe,
         ScrollviewComponent,
@@ -657,6 +659,7 @@ const icons: IconDefinition[] = [
         RequirementsListComponent,
         RequirementsValueComponent,
         ResizablePanelComponent,
+        CapacityMeterComponent,
         InfoTipComponent,
         SafeHtmlPipe,
         ScrollviewComponent,

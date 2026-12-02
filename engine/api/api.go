@@ -990,6 +990,9 @@ func (a *API) Serve(ctx context.Context) error {
 	a.GoRoutines.Run(ctx, "audit.ComputeWorkflowAudit", func(ctx context.Context) {
 		audit.ComputeWorkflowAudit(ctx, a.DBConnectionFactory.GetDBMap(gorpmapping.Mapper))
 	})
+	a.GoRoutines.RunWithRestart(ctx, "jobResourceRoutine", func(ctx context.Context) {
+		a.jobResourceRoutine(ctx, 30*time.Second)
+	})
 	a.GoRoutines.Run(ctx, "auditCleanerRoutine", func(ctx context.Context) {
 		auditCleanerRoutine(ctx, a.DBConnectionFactory.GetDBMap(gorpmapping.Mapper))
 	})

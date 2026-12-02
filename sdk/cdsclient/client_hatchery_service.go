@@ -23,3 +23,8 @@ func (c *hatcheryClient) GetWorkerModel(ctx context.Context, projKey string, vcs
 	}
 	return &wm, nil
 }
+
+func (c *hatcheryClient) HatcheryCapacity(ctx context.Context, capacity sdk.HatcheryCapacity) error {
+	_, err := c.PostJSON(ctx, "/v2/hatchery/capacity", &capacity, nil)
+	return err
+}

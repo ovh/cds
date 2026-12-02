@@ -1,0 +1,14 @@
+<div class="head">
+  <span class="label">{{label}}</span>
+  <span class="value">{{value}}@if (unlimited) {
+    <span aria-hidden="true"> / ∞</span><span class="cds-sr-only">, no limit</span>
+  }</span>
+</div>
+@if (hasBar) {
+  <nz-progress class="bar" aria-hidden="true" [nzPercent]="bounded" [nzShowInfo]="false"
+    [nzStatus]="reached || over ? 'exception' : 'normal'" nzSize="small"></nz-progress>
+}
+@if (reached || over) {
+  <span class="reached" [title]="over ? 'Over the limit' : 'Limit reached'"><span nz-icon nzType="warning" nzTheme="outline"
+    aria-hidden="true"></span><span class="reached-text">{{over ? 'Over the limit' : 'Limit reached'}}</span></span>
+}

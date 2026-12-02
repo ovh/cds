@@ -3,6 +3,7 @@ import { RouterModule, Routes } from '@angular/router';
 import { MaintainerGuard } from 'app/guard/admin.guard';
 import { AdminModule } from 'app/views/admin/admin.module';
 import { AdminComponent } from './admin.component';
+import { WorkerCapacityComponent } from './worker-capacity/worker-capacity.component';
 import { HookTaskListComponent } from './hook-task/list/hook-task.list.component';
 import { HookTaskShowComponent } from './hook-task/show/hook-task.show.component';
 import { ServiceListComponent } from './service/list/service.list.component';
@@ -42,6 +43,11 @@ const routes: Routes = [
                 path: 'hooks-tasks/:id',
                 component: HookTaskShowComponent,
                 data: { title: 'Show • Hook task' }
+            },
+            {
+                path: 'worker-capacity',
+                component: WorkerCapacityComponent,
+                data: { title: 'Worker capacity' }
             },
             {
                 path: 'services',

@@ -40,6 +40,8 @@ var (
 
 var _ hatchery.InterfaceWithModels = new(HatcheryOpenstack)
 var _ hatchery.InterfaceWithCustomBookDelay = new(HatcheryOpenstack)
+var _ hatchery.InterfaceWithCapacity = new(HatcheryOpenstack)
+var _ hatchery.InterfaceWithLimitsReached = new(HatcheryOpenstack)
 
 // New instanciates a new Hatchery Openstack
 func New() *HatcheryOpenstack {
@@ -616,6 +618,19 @@ func (h *HatcheryOpenstack) deleteServer(ctx context.Context, s servers.Server) 
 		return err
 	}
 	return nil
+}
+
+func (h *HatcheryOpenstack) ResourceCapacity(ctx context.Context) (hatchery.ResourceCapacity, error) {
+	c := hatchery.ResourceCapacity{MaxVCPU: int64(h.Config.MaxCPUs)}
+	for _, s := range h.getServers(ctx) {
+		flavor, err := h.flavor(s.Metadata["flavor"])
+		if err != nil {
+			continue
+		}
+		c.VCPU += int64(flavor.VCPUs)
+		c.Memory += int64(flavor.RAM) * 1024 * 1024
+	}
+	return c, nil
 }
 
 // WorkersStarted returns the number of instances started but
