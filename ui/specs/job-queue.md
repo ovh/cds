@@ -24,19 +24,19 @@ The search boxes are the shared filter input, so a queue search reads like a run
 
 ### 1.1 Layout
 
-The page is read top to bottom, and scrolls as a whole. Under a heading telling whose jobs they are —
-**Your jobs**, or **All jobs** for a maintainer or an administrator, who sees every job (§3) — come
-the **two lists**, side by side, each with its counts per status in its title line (§1.7) and its
-stats right under it. A list is as tall as its rows, up to 60 % of the window height, past which it
-scrolls: a short or empty list does not push its stats away.
+The page is read top to bottom, and scrolls under its breadcrumb, which stays in place. Under it
+come the **two lists** of the jobs the user can see (§3), side by side, each under its live
+breakdown, which ends with its counts per status (§1.7), and its search box. Neither the breakdown
+nor a list changes height with what it holds, so that jobs coming and going never move anything on
+the page: a list fills the height the window leaves it, a few rows at least, and scrolls past it.
 
-Picking a status in the counts narrows its list.
+Picking a value in the breakdown adds it to the search of its list, or takes it out when it is there.
 
 ### 1.2 Two Independent Queues
 
 The page owns the URL and the layout. Each queue owns its request, its search, the filter keys it
-offers, its stats and the counts per status they feed, its client side behaviour and its rendering:
-the legacy list can be deleted the day the v1 queue is, without touching the other one.
+offers, its live breakdown and the counts per status it holds, its client side behaviour and its
+rendering: the legacy list can be deleted the day the v1 queue is, without touching the other one.
 
 Each list is titled with the number of jobs it holds, so neither is ever silently empty.
 
@@ -66,43 +66,63 @@ queues share the window width, and a squeezed column is unreadable in both.
 | Status | is it running |
 | Project | whose is it |
 | Job | what is it — the workflow run it belongs to, linking to the job in the run, then the name of the job and its identifier, which is copyable |
-| Details | why is it not running, or where is it running — one `key: value` per line |
+| Details | why is it not running, or where is it running — `key: value` items, related ones on the same line |
 
-The `key: value` lines are named after the filters they stand for, so that a line teaches the search
-language; the ones that are filters carry the magnifier of the shared searchable component, the way
-the run list does, narrowing that queue to that value while keeping the rest of its search and going
-back to its first page. Empty values are left out, and the lines are **always given in the same
-order**, the requirements of a legacy job sorted, so that two jobs can be compared line by line
-rather than read.
+The `key: value` items are named after the filters they stand for, so that an item teaches the
+search language; the ones that are filters carry the magnifier of the shared searchable component,
+dimmer than the value it narrows on, the way the run list does, narrowing that queue to that value
+while keeping the rest of its search and going back to its first page. Related items share a line,
+which wraps rather than cutting them. Empty values are left out, and a line left empty too; the
+lines and their items are **always given in the same order**, the requirements of a legacy job
+sorted, so that two jobs can be compared line by line rather than read.
 
 A worker model is named by its path, whose project and repository are already columns of their own,
 so only its name is displayed; the path is what is searched on, and what the tooltip reads.
 
-A job carries: its region, model type, os/arch, worker model, flavor and memory, the hatchery that
-took it, the worker running it, who triggered it, and the concurrency rule holding it. A legacy job
-carries: its worker model, hatchery, worker, who booked and triggered it, and **every requirement it
-asks for** — the services it needs, the binaries it needs — which is what tells why it is not
-starting.
+A job carries, a line each:
+
+1. what it runs on: its worker model, model type and os/arch;
+2. the size it asks for: its flavor and memory;
+3. where it runs, in the order it gets there: its region, the hatchery that took it, the worker
+   running it;
+4. where it comes from: who triggered it, and the concurrency rule holding it.
+
+A legacy job carries its worker model; the hatchery, the worker and who booked it; who triggered it;
+then **every requirement it asks for** — the services it needs, the binaries it needs — which is
+what tells why it is not starting.
 
 A row does not unfold: a list is read, not explored. What is not on it is in the job itself, one
 click away.
 
-### 1.5 Stats: Where the Jobs Pile Up
+### 1.5 Live Breakdown: Where the Jobs Pile Up
 
-Under each list, a **Stats** block — **Legacy stats** under the legacy one — breaks the queue down
-into two short bar charts, biggest share first: **per project** and **per hatchery**, the last one
-counting the jobs a hatchery took whatever their status. A job nobody took yet is counted in no hatchery. The split per status is given in the
-title line of the list (§1.7), read from the same stats.
+Above each list, a **Live breakdown** — **Legacy live breakdown** above the legacy one — breaks the
+queue down into short bar charts: **per project**, **per hatchery** and **per region**, biggest
+share first, the hatchery one counting the jobs a hatchery took whatever their status, then **per
+status** (§1.7). A job nobody took yet is counted in no hatchery. The legacy jobs have no region, so
+the legacy breakdown has no region column. It comes before the search box, as it is what tells
+where to search.
 
-Every value is listed, and **each column scrolls** past a few lines: a queue can hold hundreds of
-projects, and neither a block growing with them nor a truncated list hiding them answers anything.
+Every value is listed, two per line, read left to right, and **each column scrolls** past a few
+lines, at a fixed height: a queue can hold hundreds of projects, and neither a block growing with
+them nor a truncated list hiding them answers anything. The regions and the statuses, a handful
+each, take narrow columns on the right, one per line. A column with more entries below fades at its
+bottom edge, with an arrow pointing down, and at its top edge once scrolled.
 
-The bars compare magnitudes inside one dimension and are all drawn in the same neutral colour —
-nothing is identified by a hue there — and every count is written next to its bar.
+The bars compare magnitudes inside one dimension and are all drawn in the same neutral colour, and
+every count is written next to its bar. Only a status carries a hue, the one of its tag in the list,
+next to its name.
 
-The stats describe the **whole queue** the user can see: **no search narrows them**, not even the one
-in the box above. They are what tells where to look, so they must not already be looking there. Each
-count is a link narrowing the list to it, which is how a stat is acted upon.
+The breakdown describes the **whole queue** the user can see: **no search narrows it**, not even the
+one in the box under it. It is what tells where to look, so it must not already be looking there. As
+that is not obvious from the figures, an info icon on its title and on each column says what is
+counted: over which queue, and whatever which status or project.
+
+A value of the breakdown is acted upon by clicking it, which **toggles** it in the search of its
+list: the value is added to the ones already searched for its key, which are OR-ed, or taken out
+when it is already there; the rest of the search is kept. A click narrows the list to a project,
+another one adds a second project, and clicking either again takes it out. The detail lines of a
+job, by contrast, replace the values of their key, as they narrow to that job's value.
 
 The jobs queue counts server side, over the whole queue and not the page being displayed; the legacy
 one counts in the browser, over the queue it already holds.
@@ -122,19 +142,20 @@ has no room for a timestamp.
 
 The point is to tell, on a `Building` job, how long it took to get started, without opening it.
 
-### 1.7 Your Jobs: Counts per Status
+### 1.7 Counts per Status
 
-Each list gives, in its title line, how many of the jobs the user can see are in each status:
-`Blocked`, `Waiting`, `Scheduling`, `Building` for the jobs, then `Retrying` when some are, and
-`Waiting`, `Building` for the legacy jobs. The list already names them, so they carry no title of
-their own: the status in the colour of its tag, then its figure.
+The last column of the breakdown of each list (§1.5) gives how many of the jobs the user can see
+are in each status, in the order a job goes through them: `Blocked`, `Waiting`, `Scheduling`,
+`Building` for the jobs, then `Retrying` when some are, and `Waiting`, `Building` for the legacy
+jobs. A status with no job is listed with a zero, so that the column always reads the same. Each
+status is named, next to the colour of its tag, so that the column and the list read alike.
 
-The figures are the stats of each queue (§1.5): they cover the **whole queue** the user can see, and
-**no search narrows them**. A figure not loaded yet is shown as a dash, never as zero.
+Like the rest of the breakdown, the figures cover the **whole queue** the user can see, and **no
+search narrows them**.
 
-Each count is a link narrowing its list to that status, keeping the rest of its search, the way a stat
-or a detail line does. A status the list is narrowed to is marked as such, in text only: the default
-search narrows the list, and must not make its statuses look selected.
+Each count toggles its status in the search of its list, as any value of the breakdown does (§1.5).
+A value the list is narrowed to, a status or any other, is marked as such by its name in bold, which
+leaves the row as it is, and said so to screen readers.
 
 ---
 
@@ -216,8 +237,9 @@ the legacy ones under the same names prefixed with `legacy-`, so `legacy-status`
 queue view is therefore shareable and survives a reload, and the day the legacy queue goes away its
 params go with it, leaving the others untouched.
 
-A search only runs when submitted, or when the URL changes; each queue has a button re-running its
-own.
+A search runs when submitted with the Enter key, changed or not, and when the URL changes. The
+button of each queue runs the search typed in its box, or the current one again when it is
+unchanged.
 
 ---
 
@@ -229,7 +251,7 @@ The queue never widens what a user can see:
 - any other user sees the jobs of the projects they can read, in the regions they can execute on.
 
 A user allowed on nothing gets an empty queue rather than an error. The same scope bounds the values
-the filters offer and the counts of the stats, so none of them leaks a project or a region name.
+the filters offer and the counts of the breakdown, so none of them leaks a project or a region name.
 
 ---
 

@@ -298,6 +298,7 @@ func (api *API) getQueueStatsHandler() ([]service.RbacChecker, service.Handler) 
 				ByStatus:   []sdk.V2QueueCount{},
 				ByProject:  []sdk.V2QueueCount{},
 				ByHatchery: []sdk.V2QueueCount{},
+				ByRegion:   []sdk.V2QueueCount{},
 			}
 
 			var filters workflow_v2.QueueFilters
@@ -318,6 +319,10 @@ func (api *API) getQueueStatsHandler() ([]service.RbacChecker, service.Handler) 
 				return err
 			}
 			stats.ByHatchery, err = workflow_v2.CountQueuedRunJobsByHatchery(ctx, api.mustDB(), filters)
+			if err != nil {
+				return err
+			}
+			stats.ByRegion, err = workflow_v2.CountQueuedRunJobsByRegion(ctx, api.mustDB(), filters)
 			if err != nil {
 				return err
 			}

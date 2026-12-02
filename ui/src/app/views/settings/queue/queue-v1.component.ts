@@ -38,10 +38,11 @@ import { QueueDate, QueuePhase } from './queue-status.component';
 })
 @AutoUnsubscribe()
 export class QueueV1Component implements OnInit, OnChanges, OnDestroy {
-    /** Scrolls rather than squeezing columns or pushing the stats away, see job-queue.md §1.1, §1.4. */
-    readonly scroll = { x: '1140px', y: '60vh' };
+    /** Scrolls rather than squeezing columns; y only fixes the header, the body fills the column, see job-queue.md §1.1, §1.4. */
+    readonly scroll = { x: '1140px', y: '100%' };
 
     static readonly STATUSES = [PipelineStatus.WAITING, PipelineStatus.BUILDING];
+    readonly statStatuses: Array<string> = QueueV1Component.STATUSES;
 
     /** Requirement types add their own keys, see job-queue.md §2.3. */
     static readonly FILTER_KEYS = [
@@ -96,7 +97,7 @@ export class QueueV1Component implements OnInit, OnChanges, OnDestroy {
         if (changes['search']) {
             this.filterText = this.search.text;
             // New reference, so that the OnPush stats block rebuilds its links.
-            this.filterParamsFor = (key: string, value: string) => this.filterParams(key, value);
+            this.filterToggleParamsFor = (key: string, value: string) => this.search.paramsToggling(key, value);
             if (this.allJobs.length > 0) {
                 // The whole queue is already there: searching it again needs no request.
                 this.applySearch();
@@ -114,10 +115,12 @@ export class QueueV1Component implements OnInit, OnChanges, OnDestroy {
         this.searchChange.emit(this.filterText);
     }
 
-    /** preventDefault: the button sits inside the search form. */
-    refresh(e: Event): void {
-        e.preventDefault();
-        e.stopPropagation();
+    /** Runs the search typed in the box, or the current one again, see job-queue.md §2.6. */
+    refresh(): void {
+        if (this.filterText !== this.search.text) {
+            this.submitForm();
+            return;
+        }
         this.loadJobs();
     }
 
@@ -196,7 +199,7 @@ export class QueueV1Component implements OnInit, OnChanges, OnDestroy {
     }
 
     /** Arrow function: handed to the stats block as an input. */
-    filterParamsFor = (key: string, value: string) => this.filterParams(key, value);
+    filterToggleParamsFor = (key: string, value: string) => this.search.paramsToggling(key, value);
 
     filterParams(key: string, value: string): { [key: string]: any } {
         return this.search.paramsWith(key, value);
@@ -315,24 +318,27 @@ export class QueueV1Component implements OnInit, OnChanges, OnDestroy {
         ];
     }
 
-    /** Fixed order, keys named after filters, see job-queue.md §1.4. */
-    details(job: WorkflowNodeJobRun): Array<QueueJobDetail> {
+    /** Related values share a line, in a fixed order, keys named after filters, see job-queue.md §1.4. */
+    details(job: WorkflowNodeJobRun): Array<Array<QueueJobDetail>> {
         // Sorted, as each job declares its requirements in its own order.
         const requirements = this.requirements(job)
             .map(r => <QueueJobDetail>{ key: r.type, value: r.value, filterKey: r.type })
             .sort((a, b) => a.key.localeCompare(b.key) || a.value.localeCompare(b.value));
 
-        return [
-            <QueueJobDetail>{ key: 'model', value: job.model, filterKey: 'model' },
-            <QueueJobDetail>{ key: 'hatchery', value: job.hatchery_name, filterKey: 'hatchery' },
-            <QueueJobDetail>{ key: 'worker', value: job.job?.worker_name },
-            <QueueJobDetail>{ key: 'bookedBy', value: job.bookedby?.name },
-            <QueueJobDetail>{
+        return QueueJobDetail.groups([
+            [{ key: 'model', value: job.model, filterKey: 'model' }],
+            [
+                { key: 'hatchery', value: job.hatchery_name, filterKey: 'hatchery' },
+                { key: 'worker', value: job.job?.worker_name },
+                { key: 'bookedBy', value: job.bookedby?.name }
+            ],
+            [{
                 key: 'triggeredBy',
                 value: job.mParameters?.['cds.triggered_by'] || job.mParameters?.['cds.triggered_by.username'],
                 filterKey: 'triggeredBy'
-            }
-        ].concat(requirements).filter(d => !!d.value);
+            }],
+            requirements
+        ]);
     }
 
     private static time(date: string): number {

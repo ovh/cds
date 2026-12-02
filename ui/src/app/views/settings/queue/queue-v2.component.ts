@@ -43,8 +43,11 @@ import { QueueDate, QueuePhase } from './queue-status.component';
 export class QueueV2Component implements OnInit, OnChanges, OnDestroy {
     static readonly PAGE_SIZE = 100;
 
-    /** Scrolls rather than squeezing columns or pushing the stats away, see job-queue.md §1.1, §1.4. */
-    readonly scroll = { x: '1120px', y: '60vh' };
+    /** The statuses of the stats, in the order a job goes through them. */
+    readonly statStatuses = ['Blocked', 'Waiting', 'Scheduling', 'Building'];
+
+    /** Scrolls rather than squeezing columns; y only fixes the header, the body fills the column, see job-queue.md §1.1, §1.4. */
+    readonly scroll = { x: '1120px', y: '100%' };
 
     @Input() search: QueueSearch = new QueueSearch();
     @Input() pageIndex: number = 1;
@@ -57,7 +60,7 @@ export class QueueV2Component implements OnInit, OnChanges, OnDestroy {
     jobs: Array<V2WorkflowRunJob> = [];
     totalCount = 0;
     filters: Array<Filter> = [];
-    stats: V2QueueStats = { by_status: [], by_project: [], by_hatchery: [] };
+    stats: V2QueueStats = { by_status: [], by_project: [], by_hatchery: [], by_region: [] };
     filterText: string = '';
 
     private _cd = inject(ChangeDetectorRef);
@@ -92,7 +95,7 @@ export class QueueV2Component implements OnInit, OnChanges, OnDestroy {
         if (changes['search'] || changes['pageIndex']) {
             this.filterText = this.search.text;
             // New reference, so that the OnPush stats block rebuilds its links.
-            this.filterParamsFor = (key: string, value: string) => this.filterParams(key, value);
+            this.filterToggleParamsFor = (key: string, value: string) => this.filterToggleParams(key, value);
             this.loadJobs();
         }
     }
@@ -105,10 +108,12 @@ export class QueueV2Component implements OnInit, OnChanges, OnDestroy {
         this.searchChange.emit(this.filterText);
     }
 
-    /** preventDefault: the button sits inside the search form. */
-    refresh(e: Event): void {
-        e.preventDefault();
-        e.stopPropagation();
+    /** Runs the search typed in the box, or the current one again, see job-queue.md §2.6. */
+    refresh(): void {
+        if (this.filterText !== this.search.text) {
+            this.submitForm();
+            return;
+        }
         this.loadJobs();
         this.loadStats();
         this.loadFilters();
@@ -170,10 +175,14 @@ export class QueueV2Component implements OnInit, OnChanges, OnDestroy {
     }
 
     /** Arrow function: handed to the stats block as an input. */
-    filterParamsFor = (key: string, value: string) => this.filterParams(key, value);
+    filterToggleParamsFor = (key: string, value: string) => this.filterToggleParams(key, value);
 
     filterParams(key: string, value: string): { [key: string]: any } {
         return { ...this.search.paramsWith(key, value), page: null };
+    }
+
+    filterToggleParams(key: string, value: string): { [key: string]: any } {
+        return { ...this.search.paramsToggling(key, value), page: null };
     }
 
     statusColor(status: string): string {
@@ -292,23 +301,31 @@ export class QueueV2Component implements OnInit, OnChanges, OnDestroy {
         };
     }
 
-    /** Fixed order, keys named after filters, see job-queue.md §1.4. */
-    details(job: V2WorkflowRunJob): Array<QueueJobDetail> {
+    /** Related values share a line, in a fixed order, keys named after filters, see job-queue.md §1.4. */
+    details(job: V2WorkflowRunJob): Array<Array<QueueJobDetail>> {
         const runsOn = this.runsOn(job);
         const concurrency = job.concurrency ? `${job.concurrency.name} (pool of ${job.concurrency.pool})` : '';
-        return [
-            { key: 'region', value: job.region, filterKey: 'region' },
-            { key: 'modelType', value: job.model_type, filterKey: 'modelType' },
-            { key: 'osArch', value: job.model_osarch, filterKey: 'osArch' },
-            // Displayed by name only, the path is searched on, see job-queue.md §1.4.
-            { key: 'model', value: runsOn.model, display: QueueV2Component.shortModel(runsOn.model), filterKey: 'model' },
-            { key: 'flavor', value: runsOn.flavor },
-            { key: 'memory', value: runsOn.memory },
-            { key: 'hatchery', value: job.hatchery_name, filterKey: 'hatchery' },
-            { key: 'worker', value: job.worker_name },
-            { key: 'initiator', value: this.initiator(job), filterKey: 'initiator' },
-            { key: 'concurrency', value: concurrency }
-        ].filter(d => !!d.value);
+        return QueueJobDetail.groups([
+            [
+                // Displayed by name only, the path is searched on, see job-queue.md §1.4.
+                { key: 'model', value: runsOn.model, display: QueueV2Component.shortModel(runsOn.model), filterKey: 'model' },
+                { key: 'modelType', value: job.model_type, filterKey: 'modelType' },
+                { key: 'osArch', value: job.model_osarch, filterKey: 'osArch' }
+            ],
+            [
+                { key: 'flavor', value: runsOn.flavor },
+                { key: 'memory', value: runsOn.memory }
+            ],
+            [
+                { key: 'region', value: job.region, filterKey: 'region' },
+                { key: 'hatchery', value: job.hatchery_name, filterKey: 'hatchery' },
+                { key: 'worker', value: job.worker_name }
+            ],
+            [
+                { key: 'initiator', value: this.initiator(job), filterKey: 'initiator' },
+                { key: 'concurrency', value: concurrency }
+            ]
+        ]);
     }
 
     static shortModel(model: string): string {

@@ -4,6 +4,7 @@ type V2QueueStats struct {
 	ByStatus   []V2QueueCount `json:"by_status"`
 	ByProject  []V2QueueCount `json:"by_project"`
 	ByHatchery []V2QueueCount `json:"by_hatchery"`
+	ByRegion   []V2QueueCount `json:"by_region"`
 }
 
 type V2QueueCount struct {

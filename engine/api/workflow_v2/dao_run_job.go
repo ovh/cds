@@ -383,6 +383,12 @@ func CountQueuedRunJobsByHatchery(ctx context.Context, db gorp.SqlExecutor, filt
 	return countQueuedRunJobsBy(db, "hatchery_name", filters)
 }
 
+func CountQueuedRunJobsByRegion(ctx context.Context, db gorp.SqlExecutor, filters QueueFilters) ([]sdk.V2QueueCount, error) {
+	_, next := telemetry.Span(ctx, "workflow_v2.CountQueuedRunJobsByRegion")
+	defer next()
+	return countQueuedRunJobsBy(db, "region", filters)
+}
+
 // column is concatenated into the query: only pass constant column names.
 func countQueuedRunJobsBy(db gorp.SqlExecutor, column string, filters QueueFilters) ([]sdk.V2QueueCount, error) {
 	var rows []dbQueueCount

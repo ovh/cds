@@ -7,6 +7,11 @@ export class QueueJobDetail {
     display?: string;
     /** Makes the value a link narrowing the search. */
     filterKey?: string;
+
+    /** Leaves out the empty values, then the groups left empty, see job-queue.md §1.4. */
+    static groups(groups: Array<Array<QueueJobDetail>>): Array<Array<QueueJobDetail>> {
+        return groups.map(g => g.filter(d => !!d.value)).filter(g => g.length > 0);
+    }
 }
 
 /** The prefix lets the searches of both queues share the URL, see job-queue.md §2.6. */
@@ -42,6 +47,16 @@ export class QueueSearch {
     paramsWith(key: string, value: string): { [key: string]: any } {
         const params = FilterText.toQueryParams(this.text);
         params[key] = value;
+        return this.prefixed(params);
+    }
+
+    /** Adds the value to those of the key, or removes it when there, keeping the rest of the search. */
+    paramsToggling(key: string, value: string): { [key: string]: any } {
+        const params = FilterText.toQueryParams(this.text);
+        const values = this.values(key);
+        const next = values.indexOf(value) === -1 ? [...values, value] : values.filter(v => v !== value);
+        // null drops the param from the merged URL.
+        params[key] = next.length === 0 ? null : (next.length === 1 ? next[0] : next);
         return this.prefixed(params);
     }
 

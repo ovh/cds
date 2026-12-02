@@ -5,6 +5,7 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
+    padding-bottom: 20px;
   }
 
   .section-header {
@@ -41,15 +42,40 @@
     }
   }
 
+  // The list takes the height the column leaves it, whatever its rows: ng-zorro's layers pass it down to the
+  // scrolling body, which drops the max-height set from nzScroll.
   .table-wrapper {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-height: 240px;
     margin-top: 10px;
+
+    ::ng-deep {
+      nz-table,
+      .ant-spin-nested-loading,
+      .ant-spin-container,
+      .ant-table,
+      .ant-table-container {
+        display: flex;
+        flex-direction: column;
+        flex: 1;
+        min-height: 0;
+      }
+
+      .ant-table-body {
+        flex: 1;
+        min-height: 0;
+        max-height: none !important;
+      }
+    }
   }
 
   .footer {
     display: flex;
     flex-direction: row;
     align-items: center;
-    padding: 10px 0 20px 0;
+    padding: 10px 0 0 0;
 
     nz-pagination {
       margin-left: auto;
@@ -89,17 +115,28 @@
     }
   }
 
+  // One line per group of related values, which wraps rather than being cut.
   .details {
     display: flex;
     flex-direction: column;
-    margin: 0;
+    gap: 1px;
     font-family: monospace;
-    font-size: 0.9em;
+    font-size: 0.8em;
+    line-height: 1.35;
+
+    .detail-group {
+      display: flex;
+      flex-direction: row;
+      flex-wrap: wrap;
+      column-gap: 12px;
+      margin: 0;
+    }
 
     .detail {
       display: flex;
       flex-direction: row;
       gap: 4px;
+      min-width: 0;
       max-width: 100%;
       overflow: hidden;
       white-space: nowrap;

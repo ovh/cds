@@ -1,10 +1,8 @@
 import { ChangeDetectionStrategy, ChangeDetectorRef, Component, inject, OnDestroy, OnInit } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
-import { Store } from '@ngxs/store';
 import { PathItem } from 'app/shared/breadcrumb/breadcrumb.component';
 import { AutoUnsubscribe } from 'app/shared/decorator/autoUnsubscribe';
 import { FilterText } from 'app/shared/input/input-filter.component';
-import { AuthenticationState } from 'app/store/authentication.state';
 import { Subscription } from 'rxjs';
 import { QueueSearch } from './queue-search';
 
@@ -34,19 +32,14 @@ export class QueueComponent implements OnInit, OnDestroy {
         QueueComponent.DEFAULT_LEGACY_FILTER_TEXT, QueueComponent.LEGACY_PREFIX);
     pageIndex: number = 1;
 
-    seesAll = false;
-
     /** Defaults apply on first open only: an emptied search means every status, see job-queue.md §2.5. */
     private opened = false;
 
     private _activatedRoute = inject(ActivatedRoute);
     private _cd = inject(ChangeDetectorRef);
     private _router = inject(Router);
-    private _store = inject(Store);
 
     constructor() {
-        // Mirrors the API rule, see job-queue.md §3.
-        this.seesAll = !!this._store.selectSnapshot(AuthenticationState.summary)?.isMaintainer();
         this.path = [<PathItem>{
             translate: 'common_settings'
         }, <PathItem>{

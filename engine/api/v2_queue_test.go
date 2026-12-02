@@ -640,12 +640,13 @@ func TestGetQueueStatsHandler(t *testing.T) {
 		return m
 	}
 
-	t.Run("counts the queued jobs per status, project and hatchery", func(t *testing.T) {
+	t.Run("counts the queued jobs per status, project, hatchery and region", func(t *testing.T) {
 		s := stats(t, "")
 		require.Equal(t, map[string]int64{"Waiting": 3, "Building": 1}, counts(s.ByStatus))
 		require.Equal(t, map[string]int64{projA.Key: 3, projB.Key: 1}, counts(s.ByProject))
 		// The jobs nobody took must not show up under an empty name.
 		require.Equal(t, map[string]int64{"hatchery-a": 2}, counts(s.ByHatchery))
+		require.Equal(t, map[string]int64{"default": 4}, counts(s.ByRegion))
 		// Biggest share first.
 		require.Equal(t, "Waiting", s.ByStatus[0].Value)
 		require.Equal(t, projA.Key, s.ByProject[0].Value)

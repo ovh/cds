@@ -1,6 +1,8 @@
+<app-queue-stats heading="Legacy live breakdown" queueName="legacy queue" [stats]="stats" [statuses]="statStatuses" [statusColor]="statusColor"
+  [search]="search" [paramsFor]="filterToggleParamsFor"></app-queue-stats>
+
 <div class="section-header">
   <h3>Legacy jobs <span class="count">{{jobs.length}} queued</span></h3>
-  <app-queue-status-counts [legacy]="true" [stats]="stats" [search]="search"></app-queue-status-counts>
 </div>
 
 <form nz-form (ngSubmit)="submitForm()">
@@ -13,7 +15,7 @@
   </nz-form-item>
   <nz-form-item>
     <nz-form-control>
-      <button nz-button nzType="primary" (click)="refresh($event)" title="Refresh the legacy jobs"
+      <button nz-button nzType="primary" type="button" (click)="refresh()" title="Refresh the legacy jobs"
       aria-label="Refresh the legacy jobs"><span nz-icon nzType="reload" aria-hidden="true"></span></button>
     </nz-form-control>
   </nz-form-item>
@@ -60,23 +62,27 @@
             nzContent="{{job.id}}" title="Job id"></span></div>
           </td>
           <td>
-            <dl class="details">
-              @for (detail of details(job); track $index) {
-                <div class="detail">
-                  <dt>{{detail.key}}:</dt>
-                  <dd [title]="detail.value">
-                    @if (detail.filterKey) {
-                      <app-searchable [fixed]="true" [link]="[]" [params]="filterParams(detail.filterKey, detail.value)"
-                        paramsHandling="merge" [title]="'Filter on ' + detail.key + ' ' + detail.value">
-                        <span>{{detail.display || detail.value}}</span>
-                      </app-searchable>
-                    } @else {
-                      {{detail.display || detail.value}}
-                    }
-                  </dd>
-                </div>
+            <div class="details">
+              @for (group of details(job); track $index) {
+                <dl class="detail-group">
+                  @for (detail of group; track $index) {
+                    <div class="detail">
+                      <dt>{{detail.key}}:</dt>
+                      <dd [title]="detail.value">
+                        @if (detail.filterKey) {
+                          <app-searchable [fixed]="true" [link]="[]" [params]="filterParams(detail.filterKey, detail.value)"
+                            paramsHandling="merge" [title]="'Filter on ' + detail.key + ' ' + detail.value">
+                            <span>{{detail.display || detail.value}}</span>
+                          </app-searchable>
+                        } @else {
+                          {{detail.display || detail.value}}
+                        }
+                      </dd>
+                    </div>
+                  }
+                </dl>
               }
-            </dl>
+            </div>
           </td>
           <td nzRight nzAlign="right">
             <button nz-button nzDanger nzType="primary" nzSize="small" [nzLoading]="job.updating"
@@ -87,5 +93,3 @@
     </tbody>
   </nz-table>
 </div>
-
-<app-queue-stats heading="Legacy stats" [stats]="stats" [paramsFor]="filterParamsFor"></app-queue-stats>
