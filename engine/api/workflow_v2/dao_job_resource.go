@@ -10,12 +10,6 @@ import (
 	"github.com/ovh/cds/sdk"
 )
 
-const jobResourceReportColumns = `r.run_job_id, r.workflow_run_id, r.project_key, r.vcs_server, r.repository,
-	r.workflow_name, r.run_number, r.job_id, r.region, r.model_type, r.hatchery_name, r.flavor, r.created,
-	r.started, r.ended, r.allocation, r.usage, r.usage_updated, r.end_reason, r.core_seconds_allocated,
-	r.core_seconds_used, r.memory_seconds_allocated, r.memory_seconds_unused, r.cpu_ratio, r.memory_ratio,
-	r.oom_kills, r.verdict, r.finalized`
-
 // jobRunInFlightStatuses are the statuses of a job that may still run, and so still report.
 var jobRunInFlightStatuses = pq.StringArray{
 	string(sdk.V2WorkflowRunJobStatusUnknown), string(sdk.V2WorkflowRunJobStatusBlocked),
@@ -96,7 +90,7 @@ func UpsertJobResourceHatchery(ctx context.Context, db gorp.SqlExecutor, jobRun 
 
 func LoadJobResourceReport(ctx context.Context, db gorp.SqlExecutor, runJobID string) (*sdk.V2JobResourceReport, error) {
 	var reports []sdk.V2JobResourceReport
-	if _, err := db.Select(&reports, `SELECT `+jobResourceReportColumns+` FROM v2_job_resource_report r WHERE r.run_job_id = $1`, runJobID); err != nil {
+	if _, err := db.Select(&reports, `SELECT r.* FROM v2_job_resource_report r WHERE r.run_job_id = $1`, runJobID); err != nil {
 		return nil, sdk.WithStack(err)
 	}
 	if len(reports) == 0 {
@@ -107,7 +101,7 @@ func LoadJobResourceReport(ctx context.Context, db gorp.SqlExecutor, runJobID st
 
 func LoadRunningJobResourceReports(ctx context.Context, db gorp.SqlExecutor) ([]sdk.V2JobResourceReport, error) {
 	var rows []jobResourceReportWithJob
-	if _, err := db.Select(&rows, `SELECT `+jobResourceReportColumns+`, j.started AS job_started
+	if _, err := db.Select(&rows, `SELECT r.*, j.started AS job_started
 		FROM v2_job_resource_report r JOIN v2_workflow_run_job j ON j.id = r.run_job_id
 		WHERE NOT r.finalized AND j.status = ANY($1) AND `+jobResourceRunNotDeleted+`
 		ORDER BY r.created`, jobRunRunningStatuses); err != nil {
@@ -137,7 +131,7 @@ func FinalizeJobResourceReports(ctx context.Context, db *gorp.DbMap, grace time.
 	defer tx.Rollback() // nolint
 
 	var rows []jobResourceReportWithJob
-	if _, err := tx.Select(&rows, `SELECT `+jobResourceReportColumns+`, j.started AS job_started, j.ended AS job_ended
+	if _, err := tx.Select(&rows, `SELECT r.*, j.started AS job_started, j.ended AS job_ended
 		FROM v2_job_resource_report r JOIN v2_workflow_run_job j ON j.id = r.run_job_id
 		WHERE NOT r.finalized AND j.ended IS NOT NULL AND j.ended < $1 AND NOT (j.status = ANY($2))
 		ORDER BY j.ended
