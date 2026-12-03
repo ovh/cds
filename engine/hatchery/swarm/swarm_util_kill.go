@@ -25,6 +25,9 @@ func (h *HatcherySwarm) killAndRemove(ctx context.Context, dockerClient *dockerC
 	ctxList, cancelList := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancelList()
 	ct, err := dockerClient.ContainerInspect(ctxList, ID)
+	if err == nil && ct.ContainerJSONBase != nil && ct.Config != nil {
+		h.sendContainerEndReason(ctx, ct.Config.Labels, ct.State)
+	}
 	if err != nil {
 		//If there is an error, we try to remove the container
 		if strings.Contains(err.Error(), "No such container") {
@@ -146,6 +149,7 @@ func (h *HatcherySwarm) killAndRemove(ctx context.Context, dockerClient *dockerC
 
 				c := containers.GetByID(id)
 				if c != nil {
+					h.sendServiceEndReason(ctx, dockerClient, *c)
 					// Send final logs before deleting service container
 					jobIdentifiers := hatchery.GetServiceIdentifiersFromLabels(c.Labels)
 					if jobIdentifiers == nil {

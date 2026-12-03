@@ -32,7 +32,8 @@ func (h *HatcheryOpenstack) SpawnWorker(ctx context.Context, spawnArgs hatchery.
 	}
 
 	// Map the CDS size to the correct openstack flavor
-	flavorName := h.getFlavorName(spawnArgs.Model.GetFlavor(spawnArgs.Requirements, h.Config.DefaultFlavor))
+	flavorRequested := spawnArgs.Model.GetFlavor(spawnArgs.Requirements, h.Config.DefaultFlavor)
+	flavorName := h.getFlavorName(flavorRequested)
 
 	// Get flavor for target model
 	flavor, err := h.flavor(flavorName)
@@ -152,6 +153,9 @@ func (h *HatcheryOpenstack) SpawnWorker(ctx context.Context, spawnArgs hatchery.
 		"worker_model_path":          spawnArgs.Model.GetFullPath(),
 		"worker_model_last_modified": spawnArgs.Model.GetLastModified(),
 	}
+	if hatchery.IsJobV2Spawn(spawnArgs) {
+		meta[metadataRunJobID] = spawnArgs.JobID
+	}
 
 	maxTries := 3
 	for try := 1; try <= maxTries; try++ {
@@ -194,7 +198,19 @@ func (h *HatcheryOpenstack) SpawnWorker(ctx context.Context, spawnArgs hatchery.
 		log.Debug(ctx, "SpawnWorker> Created Server ID: %s", server.ID)
 		break
 	}
+
+	hatchery.SendJobAllocation(ctx, h, spawnArgs, flavorAllocation(flavorRequested, flavor))
 	return nil
+}
+
+func flavorAllocation(flavorRequested string, flavor flavors.Flavor) sdk.V2JobResourceAllocation {
+	return sdk.V2JobResourceAllocation{
+		FlavorRequested: flavorRequested,
+		Flavor:          flavor.Name,
+		VCPU:            float64(flavor.VCPUs),
+		Memory:          int64(flavor.RAM) * 1024 * 1024,
+		Disk:            int64(flavor.Disk) * 1024 * 1024 * 1024,
+	}
 }
 
 func (h *HatcheryOpenstack) getFlavorName(flavorFromJob string) string {

@@ -12,6 +12,8 @@ import (
 	"github.com/ovh/cds/sdk/hatchery"
 )
 
+const reasonOOMKilled = "OOMKilled"
+
 // containerResource is the limit of a container, or its request when it has no limit.
 func containerResource(c apiv1.Container, name apiv1.ResourceName) *resource.Quantity {
 	if q, ok := c.Resources.Limits[name]; ok {
@@ -21,6 +23,42 @@ func containerResource(c apiv1.Container, name apiv1.ResourceName) *resource.Qua
 		return &q
 	}
 	return nil
+}
+
+func containerAllocation(c apiv1.Container) sdk.V2JobResourceAllocation {
+	var a sdk.V2JobResourceAllocation
+	if q := containerResource(c, apiv1.ResourceCPU); q != nil {
+		a.VCPU = float64(q.MilliValue()) / 1000
+	}
+	if q := containerResource(c, apiv1.ResourceMemory); q != nil {
+		a.Memory = q.Value()
+	}
+	if q := containerResource(c, apiv1.ResourceEphemeralStorage); q != nil {
+		a.Disk = q.Value()
+	}
+	return a
+}
+
+// The worker container is named after the pod, the other ones are services.
+func podEndReason(pod apiv1.Pod) (string, string) {
+	runJobID := pod.Labels[hatchery.LabelServiceRunJobID]
+	if !sdk.IsValidUUID(runJobID) {
+		return "", ""
+	}
+	var reason string
+	for _, c := range pod.Status.ContainerStatuses {
+		if c.State.Terminated == nil || c.State.Terminated.Reason != reasonOOMKilled {
+			continue
+		}
+		if c.Name == pod.Name {
+			return runJobID, sdk.V2JobResourceEndReasonOOMKilled
+		}
+		reason = sdk.V2JobResourceEndReasonServiceOOMKilled
+	}
+	if reason == "" {
+		return "", ""
+	}
+	return runJobID, reason
 }
 
 // The namespace quota is not read, so no maximum is reported.

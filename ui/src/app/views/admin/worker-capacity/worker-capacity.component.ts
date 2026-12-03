@@ -23,7 +23,7 @@ export class HatcheryCard {
     declining: string;
 }
 
-/** See job-resource-report.md §4.2. */
+/** See job-resource-report.md §5.2. */
 @Component({
     standalone: false,
     selector: 'app-worker-capacity',

@@ -13,6 +13,7 @@ import (
 
 	"github.com/ovh/cds/engine/service"
 	"github.com/ovh/cds/sdk"
+	"github.com/ovh/cds/sdk/cdsclient/mock_cdsclient"
 	"github.com/ovh/cds/sdk/hatchery"
 	"github.com/ovh/cds/sdk/hatchery/mock_hatchery"
 )
@@ -133,6 +134,52 @@ func TestRecordLimitReached(t *testing.T) {
 	hatchery.RecordLimitReached(h.MockInterfaceWithModels, sdk.HatcheryLimitProvider)
 }
 
+func TestSendJobAllocation(t *testing.T) {
+	log.Factory = log.NewTestingWrapper(t)
+	ctrl := gomock.NewController(t)
+	m := mock_hatchery.NewMockInterface(ctrl)
+	client := mock_cdsclient.NewMockHatcheryServiceClient(ctrl)
+	m.EXPECT().CDSClientV2().Return(client).AnyTimes()
+	m.EXPECT().GetRegion().Return("region-a").AnyTimes()
+
+	runJobID := sdk.UUID()
+	allocation := sdk.V2JobResourceAllocation{FlavorRequested: "large", Flavor: "medium", VCPU: 4, Memory: 15 << 30}
+
+	// v1 jobs and register workers have no report
+	hatchery.SendJobAllocation(context.TODO(), m, hatchery.SpawnArguments{JobID: "42"}, allocation)
+	hatchery.SendJobAllocation(context.TODO(), m, hatchery.SpawnArguments{JobID: runJobID, RegisterOnly: true}, allocation)
+
+	sized := sdk.WorkerStarterWorkerModel{ModelV2: &sdk.V2WorkerModel{Type: sdk.WorkerModelTypeOpenstack}, Flavor: "large"}
+	client.EXPECT().V2HatcheryJobResources(gomock.Any(), "region-a", runJobID, sdk.V2JobResourceHatcheryReport{Allocation: &allocation}).Return(nil)
+	hatchery.SendJobAllocation(context.TODO(), m, hatchery.SpawnArguments{JobID: runJobID, Model: sized}, allocation)
+
+	// No size asked by the job nor its model: flagged as default
+	byDefault := allocation
+	byDefault.Default = true
+	client.EXPECT().V2HatcheryJobResources(gomock.Any(), "region-a", runJobID, sdk.V2JobResourceHatcheryReport{Allocation: &byDefault}).Return(nil)
+	hatchery.SendJobAllocation(context.TODO(), m, hatchery.SpawnArguments{JobID: runJobID}, allocation)
+
+	// A failure is only logged
+	client.EXPECT().V2HatcheryJobResources(gomock.Any(), "region-b", runJobID, gomock.Any()).Return(errors.New("api unavailable"))
+	hatchery.SendJobAllocation(context.TODO(), m, hatchery.SpawnArguments{JobID: runJobID, Region: "region-b"}, allocation)
+}
+
+func TestSendJobEndReason(t *testing.T) {
+	log.Factory = log.NewTestingWrapper(t)
+	ctrl := gomock.NewController(t)
+	m := mock_hatchery.NewMockInterface(ctrl)
+	client := mock_cdsclient.NewMockHatcheryServiceClient(ctrl)
+	m.EXPECT().CDSClientV2().Return(client).AnyTimes()
+	m.EXPECT().GetRegion().Return("region-a").AnyTimes()
+
+	hatchery.SendJobEndReason(context.TODO(), m, "", sdk.V2JobResourceEndReasonError)
+	hatchery.SendJobEndReason(context.TODO(), m, "42", sdk.V2JobResourceEndReasonError)
+
+	runJobID := sdk.UUID()
+	client.EXPECT().V2HatcheryJobResources(gomock.Any(), "region-a", runJobID, sdk.V2JobResourceHatcheryReport{EndReason: sdk.V2JobResourceEndReasonError}).Return(nil)
+	hatchery.SendJobEndReason(context.TODO(), m, runJobID, sdk.V2JobResourceEndReasonError)
+}
+
 type hatcheryWithLimits struct {
 	*mock_hatchery.MockInterface
 	limits hatchery.LimitsReached
@@ -152,4 +199,25 @@ func TestCheckCapacitiesRecordsMaxWorker(t *testing.T) {
 
 	require.False(t, hatchery.CheckCapacities(context.TODO(), h))
 	require.Equal(t, []string{sdk.HatcheryLimitWorkers}, h.limits.List())
+}
+
+func TestUsesDefaultSize(t *testing.T) {
+	docker := &sdk.V2WorkerModel{Type: sdk.WorkerModelTypeDocker}
+	openstack := &sdk.V2WorkerModel{Type: sdk.WorkerModelTypeOpenstack}
+	for _, tc := range []struct {
+		name     string
+		args     hatchery.SpawnArguments
+		expected bool
+	}{
+		{"container without memory", hatchery.SpawnArguments{Model: sdk.WorkerStarterWorkerModel{ModelV2: docker}}, true},
+		{"container with the memory of the job", hatchery.SpawnArguments{Model: sdk.WorkerStarterWorkerModel{ModelV2: docker, Memory: 4096}}, false},
+		{"container with a memory requirement", hatchery.SpawnArguments{Model: sdk.WorkerStarterWorkerModel{ModelV2: docker}, Requirements: []sdk.Requirement{{Type: sdk.MemoryRequirement, Value: "4096"}}}, false},
+		{"virtual machine without flavor", hatchery.SpawnArguments{Model: sdk.WorkerStarterWorkerModel{ModelV2: openstack}}, true},
+		{"virtual machine with the flavor of the job", hatchery.SpawnArguments{Model: sdk.WorkerStarterWorkerModel{ModelV2: openstack, Flavor: "large"}}, false},
+		{"virtual machine with the flavor of its model", hatchery.SpawnArguments{Model: sdk.WorkerStarterWorkerModel{ModelV2: openstack, OpenstackSpec: sdk.V2WorkerModelOpenstackSpec{Flavor: "large"}}}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.expected, hatchery.UsesDefaultSize(tc.args))
+		})
+	}
 }

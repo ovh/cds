@@ -210,7 +210,27 @@ func (h *HatcheryVSphere) SpawnWorker(ctx context.Context, spawnArgs hatchery.Sp
 	}
 
 	spawnOK = true
+	hatchery.SendJobAllocation(ctx, h, spawnArgs, vmAllocation(flavorName, flavor, *moProvision))
 	return nil
+}
+
+// Without a flavor, the provisioned VM carries the sizing of its template.
+func vmAllocation(flavorRequested string, flavor *VSphereFlavorConfig, vm mo.VirtualMachine) sdk.V2JobResourceAllocation {
+	a := sdk.V2JobResourceAllocation{
+		FlavorRequested: flavorRequested,
+		VCPU:            float64(vm.Summary.Config.NumCpu),
+		Memory:          int64(vm.Summary.Config.MemorySizeMB) * 1024 * 1024,
+		Disk:            vmDiskCapacityGB(vm) * 1024 * 1024 * 1024,
+	}
+	if flavor != nil {
+		a.Flavor = flavor.Name
+		a.VCPU = float64(flavor.CPUs)
+		a.Memory = int64(flavor.MemoryMB) * 1024 * 1024
+		if flavor.DiskSizeGB > 0 {
+			a.Disk = int64(flavor.DiskSizeGB) * 1024 * 1024 * 1024
+		}
+	}
+	return a
 }
 
 // releaseProvisioning removes a claimed provision name from the in-use cache.

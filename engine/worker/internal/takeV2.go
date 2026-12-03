@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ovh/cds/engine/worker/internal/resources"
 	"github.com/ovh/cds/sdk"
 	"github.com/ovh/cds/sdk/jws"
 	cdslog "github.com/ovh/cds/sdk/log"
@@ -50,6 +51,12 @@ func (w *CurrentWorker) V2Take(ctx context.Context, region, jobRunID string) err
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+
+	usageCollector := resources.Start(ctx, func(ctx context.Context, usage sdk.V2JobResourceUsage) error {
+		return w.ClientV2().V2WorkerJobResources(ctx, region, jobRunID, usage)
+	})
+	defer usageCollector.Stop()
+
 	w.currentJobV2.context = ctx
 	w.currentJobV2.runJob = &info.RunJob
 	w.currentJobV2.sensitiveDatas = info.SensitiveDatas
@@ -171,6 +178,9 @@ func (w *CurrentWorker) V2Take(ctx context.Context, region, jobRunID string) err
 			log.Error(ctx, "processJob> Unable to send spawn info: %v", err)
 		}
 	}
+
+	// Once the result is sent, the worker unregisters and can no longer report: the final usage goes first.
+	usageCollector.Finish(ctx)
 
 	var lasterr error
 	for try := 1; try <= 10; try++ {

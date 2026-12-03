@@ -240,6 +240,7 @@ type HatcheryClient interface {
 type HatcheryServiceClient interface {
 	Heartbeat(ctx context.Context, mon *sdk.MonitoringStatus) error
 	HatcheryCapacity(ctx context.Context, capacity sdk.HatcheryCapacity) error
+	V2HatcheryJobResources(ctx context.Context, region, runJobID string, report sdk.V2JobResourceHatcheryReport) error
 	GetWorkerModel(ctx context.Context, projKey string, vcsIdentifier string, repoIdentifier string, workerModelName string, mods ...RequestModifier) (*sdk.V2WorkerModel, error)
 	V2HatcheryTakeJob(ctx context.Context, regionName string, jobRunID string) (*sdk.V2WorkflowRunJob, error)
 
@@ -416,6 +417,7 @@ type V2WorkerClient interface {
 	V2WorkerRegister(ctx context.Context, authToken string, form sdk.WorkerRegistrationForm, region, runJobID string) (*sdk.V2Worker, error)
 	V2WorkerUnregister(ctx context.Context, region, runJobID string) error
 	V2WorkerRefresh(ctx context.Context, region, runJobID string) error
+	V2WorkerJobResources(ctx context.Context, region, runJobID string, usage sdk.V2JobResourceUsage) error
 	V2WorkerProjectGetKey(ctx context.Context, region, runJobID, keyName string, clear bool) (*sdk.ProjectKey, error)
 }
 

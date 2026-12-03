@@ -3,14 +3,139 @@
 ## Overview
 
 A job asks for resources — a flavor, a memory size, a worker model — and a hatchery provisions a
-worker for it, within the limits of its configuration and of its provider. When jobs wait, the
-question is which of these limits holds them: "the hatchery runs 50 workers, why not more".
+worker for it. Nothing tells afterwards whether the job needed them: a job on a large flavor using a
+fraction of it and a job running out of memory look the same from the outside.
 
-Each hatchery answers it by reporting its capacity, so that the question is answered from data.
+The resource report answers that. Every job gets **one report**, built from what the worker measured
+inside the job, what the hatchery provisioned and observed from the outside, and what the API derives
+from both. The reports of the running jobs are then gathered per hatchery, so that questions like
+"does this job need this flavor" or "why does this hatchery not start more workers" are answered from
+data.
+
+The report covers jobs only; legacy jobs have none.
 
 ---
 
-## 1 — Hatchery Capacity
+## 1 — The Report
+
+### 1.1 One Report per Job
+
+A job run has at most one report. It is created by the first report of the worker or of the hatchery,
+updated while the job runs, and completed two minutes after the job ends, which leaves the hatchery the
+time to report what it sees while cleaning up the worker. A report updated after being completed is
+completed again. It is removed with the workflow run it belongs to, so its lifetime follows the run
+retention.
+
+A report holds no time series: it is a fixed set of values, overwritten by each update. Sending more
+updates costs writes, never storage.
+
+### 1.2 Sources
+
+Each part of the report has one source, and a source only ever writes its own part.
+
+| Source | Provides |
+|---|---|
+| Hatchery | the flavor requested and the flavor provisioned, the vCPU, memory and disk allocated, whether that size is the hatchery default because neither the job nor its worker model asked for one, the docker engine running the worker for a swarm hatchery, and the end reason seen from the outside (container or pod killed for memory, virtual machine in error) |
+| Worker | the resource usage measured inside the job: CPU, memory, out of memory kills, resource pressure |
+| API | the values derived from both once the job ends: ratios, core-hours, verdict |
+
+The flavor provisioned can differ from the one requested: a hatchery translates the size asked into
+a flavor of its provider, and falls back to its default flavor for a size it does not know. Only the
+hatchery knows it, which is why the allocation comes from the hatchery and not from the job
+definition.
+
+### 1.3 Usage
+
+The worker measures every second, locally, and keeps running aggregates; it never sends samples.
+
+| Value | Meaning |
+|---|---|
+| CPU average | cores used on average over the job |
+| CPU p95 | cores used at the 95th percentile of the samples |
+| CPU max | highest one-second average |
+| Memory peak | highest memory used |
+| Out of memory kills | number of processes killed for memory during the job |
+| CPU pressure | share of the job duration tasks spent waiting for CPU |
+| Memory pressure | share of the job duration tasks spent stalled on memory |
+
+The minimum is not kept: it is the idle time between steps and tells nothing.
+
+On a virtual machine the worker is alone, so the whole machine is measured. In a container the
+worker measures its own container, not the host. Memory is the memory the job cannot give back: the
+file cache the kernel can reclaim is left out, otherwise a job reading many files would look short of
+memory. CPU time and out of memory kills come from the counters the kernel keeps, so nothing happening
+between two samples is lost; the memory peak is the highest of the samples.
+
+A value the worker could not read is not a measure: it never counts as zero usage, and a failed read
+never erases what an earlier one found. A worker that could read nothing at all sends no usage.
+
+Usage is measured on Linux workers. On other systems the report only holds the hatchery part.
+
+Service containers started next to a job are not measured; a service killed for memory is still
+reported by the hatchery as an end reason.
+
+### 1.4 When the Worker Reports
+
+A report must survive the worker: a worker killed for memory cannot send anything after the fact, so
+what led to it has to be sent before.
+
+The worker reports:
+
+- every 30 seconds while the job runs, the pace of its heartbeat;
+- immediately when memory crosses 80 %, 90 % or 95 % of the memory limit it sees — the limit of its
+  container, or the memory of its virtual machine;
+- immediately when the memory peak grew by more than 10 % of that limit since the last report;
+- immediately when an out of memory kill happens;
+- once more when the job ends.
+
+Immediate reports are rate limited to one every five seconds, so a job whose usage keeps moving
+cannot flood the API.
+
+Reporting never fails a job: a report the API refuses or does not answer within ten seconds is
+retried with the next one, and a worker that cannot measure lets its job run unmeasured.
+
+### 1.5 Derived Values and Verdict
+
+When the report is completed, the API computes:
+
+| Value | Meaning |
+|---|---|
+| Core-hours allocated | vCPU allocated × building time |
+| Core-hours used | CPU average × building time, when the CPU could be measured |
+| Memory-hours reserved | memory allocated × building time |
+| Memory-hours never reached | (memory allocated − memory peak) × building time: what the job was given above its peak |
+| CPU ratio | CPU p95 / vCPU allocated |
+| Memory ratio | memory peak / memory allocated |
+| Out of memory kills | the kills the worker saw, and one for a service the hatchery saw killed for memory; a worker the hatchery saw killed for memory counts once, as it may have reported the kill before dying |
+
+The memory allocated is the one the hatchery reports, or the limit the worker saw when the hatchery
+reported none. A CPU or a memory the worker could not measure gives no ratio, and a job whose CPU
+limit could not be measured against is never found oversized.
+
+Then a verdict, the first matching one:
+
+| Verdict | When |
+|---|---|
+| `oom` | the hatchery reports the worker or a service was killed for memory, or the worker saw an out of memory kill |
+| `unknown` | no usage could be measured |
+| `undersized` | memory ratio ≥ 90 %, or CPU or memory pressure ≥ 10 % of the job duration |
+| `oversized` | CPU ratio ≤ 50 % and memory ratio ≤ 50 %: the job would fit in half the resources; never for a job on the hatchery default size, which it did not choose |
+| `fits` | otherwise |
+
+The thresholds are API configuration; the values above are the defaults.
+
+While the job runs, the same values are computed up to now each time the report is read, and the
+verdict is shown as provisional.
+
+When the allocation sets no CPU limit, as with containers started without one, the CPU ratio is not
+computed, no core-hours are reserved, and the verdict relies on memory and pressure only: the memory
+never reached is then what tells the waste. A swarm hatchery sets no CPU limit on its workers unless
+its configuration gives one, which then counts as their vCPU. A Kubernetes worker without CPU limit
+counts its CPU request as its vCPU.
+
+---
+
+## 2 — Hatchery Capacity
 
 Each hatchery reports with its heartbeat:
 
@@ -29,35 +154,82 @@ workers than its maximum is limited by something else, and it says what.
 
 ---
 
-## 2 — History
+## 3 — Aggregations
 
-The history is not kept in CDS. The API, which holds the capacities, exports per hatchery gauges —
-workers, vCPU and their maximum, the limits reached. They are labelled with the hatchery, its region
-and model type only.
+The jobs of a run marked to delete are left out of the hatchery views: the run is on its way out.
+
+### 3.2 Per Hatchery, Live
+
+The reports of the running jobs of a hatchery, next to its capacity (§2), show what consumes it: each
+job with its flavor requested and provisioned, its allocation, its current and peak usage.
+
+### 3.3 History
+
+The history is not kept in CDS. The API, which holds both the capacities and the reports, exports per
+hatchery gauges — workers, vCPU and their maximum, the limits reached, CPU and memory allocated to and
+used by its running jobs — and counts the completed jobs per verdict. They are labelled with the
+hatchery, its region and model type, never a project, workflow or job, which would both expose their
+names to whoever reads the metrics and create one series per job.
 
 ---
 
-## 3 — Visibility
+## 4 — Visibility
 
-The capacity and the consumption of a hatchery are only shown to users with the `manage-hatchery`
-global role; administrators see everything.
+| Data | Visible to |
+|---|---|
+| The report of a job | users who can read the project, where the feature is enabled (§4.1) |
+| The worker host of a job | users with the `manage-hatchery` global role |
+| A hatchery with its running jobs | users with the `manage-hatchery` global role |
 
-Knowing which hatchery took a job is not the same as knowing what a hatchery holds: a user sees the
-hatchery of the jobs they can see, as the job and the queue already show it, not its capacity.
+Administrators see everything.
+
+Knowing which hatchery took a job is not the same as knowing what a hatchery holds. A user sees the
+hatchery of the jobs they can see, as the job and the queue already show it; the capacity, the
+consumption and the running jobs of a hatchery, taken individually, are only shown to the users
+allowed to see a hatchery with its running jobs.
+
+### 4.1 Feature Flag
+
+The report of a job is behind the `job-resource-report` feature: maintainers and administrators always
+see it, the other users only where the feature is enabled, its rule being given the `project_key`.
+Where it is not enabled, the job shows no resources and its API answers forbidden. Workers and
+hatcheries report whatever the feature.
+
+### 4.2 Who Writes
+
+- A worker only reports on the job it runs.
+- A hatchery only reports on the jobs it took.
+- Derived values and verdicts are computed by the API only.
+
+Usage is self-reported by the job's own worker: a job could misreport it. The report is meant to size
+jobs, not to bill them.
 
 ---
 
-## 4 — User Interface
+## 5 — User Interface
 
-### 4.1 Accessibility
+### 5.1 Accessibility
 
-A limit reached is given as text with an icon, never by colour alone, with sufficient contrast. The
-page is usable from the keyboard, and icon-only controls carry a label.
+A verdict or a limit reached is given as text with an icon, never by colour alone, with sufficient
+contrast. The pages are usable from the keyboard, and icon-only controls carry a label.
 
-### 4.2 Worker Capacity
+### 5.2 Worker Capacity
 
 An administration page gives the worker capacity of CDS and answers "the hatchery runs 50 workers,
 why not more". It shows one card per hatchery, the ones that declined jobs first: the limit that made
 it decline them, and its consumption drawn against each of its limits. The lines are drawn against
 the limit, never against the data, so that a small hatchery never looks full. The page is refreshed
 every 30 seconds.
+
+### 5.3 Job
+
+The job panel of a workflow run shows a **Resources** section in the job information: flavor
+requested and provisioned with its allocation, CPU average, p95 and max, with the p95 drawn against
+the vCPU allocated, the memory peak drawn against the memory allocated, out of memory kills, the end
+reason, and the verdict. A job on the hatchery default size is marked as such. While the job runs,
+the section shows the usage so far, follows the updates, and gives its verdict as provisional.
+
+The worker host — the docker engine a swarm worker ran on — is only shown to the users allowed to
+see it (§4).
+
+The section is only shown where the report is visible (§4.1).

@@ -43,6 +43,8 @@ var _ hatchery.InterfaceWithCustomBookDelay = new(HatcheryOpenstack)
 var _ hatchery.InterfaceWithCapacity = new(HatcheryOpenstack)
 var _ hatchery.InterfaceWithLimitsReached = new(HatcheryOpenstack)
 
+const metadataRunJobID = "run_job_id"
+
 // New instanciates a new Hatchery Openstack
 func New() *HatcheryOpenstack {
 	s := new(HatcheryOpenstack)
@@ -561,6 +563,7 @@ func (h *HatcheryOpenstack) killErrorServers(ctx context.Context) {
 		//Remove Error server
 		if s.Status == "ERROR" {
 			log.Warn(ctx, "killErrorServers> deleting server %s in ERROR: fault_code=%d fault=%q", s.Name, s.Fault.Code, s.Fault.Message)
+			hatchery.SendJobEndReason(ctx, h, s.Metadata[metadataRunJobID], sdk.V2JobResourceEndReasonError)
 			_ = h.deleteServer(ctx, s)
 		}
 	}
