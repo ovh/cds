@@ -46,7 +46,9 @@ This hatchery will now start worker of model 'docker' on you Docker installation
 
 ## Docker engine maintenance
 
-The hatchery keeps working when one of its Docker engines does not answer: that engine is skipped for new workers, while the other engines keep being provisioned and cleaned up. An engine that does not answer when the hatchery starts is used as soon as it answers.
+The hatchery keeps working when one of its Docker engines does not answer, or not in time, for instance an overloaded host: that engine is paused, while the other engines keep being provisioned and cleaned up. The hatchery starts no container on a paused engine for one minute, then twice as long each time it still does not answer, up to ten minutes; a container that starts on the engine again resets this duration. When all its engines are paused, the hatchery takes no job, and jobs wait in the queue instead of failing one spawn attempt after another. A job whose worker could not be started because the engine did not answer goes back to the queue without counting towards the scheduling errors that fail it (`api.workflowv2.jobSchedulingMaxErrors`).
+
+Job infos only tell what failed (for instance `unable to start container <worker>` or `the docker engine did not answer`); the Docker error itself is in the hatchery logs.
 
 To take an engine out of service without interrupting running jobs, drain it with the `cds.hatchery.drain=true` engine label, for instance in `/etc/docker/daemon.json`:
 
@@ -58,7 +60,7 @@ To take an engine out of service without interrupting running jobs, drain it wit
 
 Then reload the Docker daemon (`systemctl reload docker`); no restart is needed. Within a few seconds the hatchery stops starting containers on that engine, but keeps managing the existing ones: running jobs end normally, and their containers and services are removed as usual. The engine is empty once no container with the `hatchery` label remains on it. Remove the label and reload the daemon again to put the engine back in service.
 
-The hatchery status reports the number of drained engines (`DockerEngines.Drained`).
+The hatchery status reports the number of drained engines (`DockerEngines.Drained`) and of paused ones (`DockerEngines.Paused`).
 
 ## Setup a worker model
 

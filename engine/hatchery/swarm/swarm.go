@@ -226,32 +226,20 @@ func (h *HatcherySwarm) SpawnWorker(ctx context.Context, spawnArgs hatchery.Spaw
 	fillrate := float64(-1)
 
 	_, next := telemetry.Span(ctx, "swarm.chooseDockerEngine")
+	var listErr error
 	for dname, dclient := range h.dockerClients {
-		if dclient.drained.Load() {
-			log.Debug(ctx, "hatchery> swarm> SpawnWorker> docker engine %s is drained", dname)
+		if !dclient.available() {
+			log.Debug(ctx, "hatchery> swarm> SpawnWorker> docker engine %s is drained or paused", dname)
 			continue
 		}
-		ctxList, cancelList := context.WithTimeout(context.Background(), 3*time.Second)
-		containers, err := dclient.ContainerList(ctxList, container.ListOptions{All: true})
+		containers, err := h.getContainers(ctx, dclient, container.ListOptions{All: true})
 		if err != nil {
-			log.Error(ctx, "hatchery> swarm> SpawnWorker> unable to list containers on %s: %v", dname, err)
-			cancelList()
+			log.Error(ctx, "hatchery> swarm> SpawnWorker> %v", err)
+			listErr = err
 			continue
 		}
-		cancelList()
 
-		if len(containers) == 0 {
-			dockerClient = h.dockerClients[dname]
-			foundDockerClient = true
-			break
-		}
-
-		var nbContainersFromHatchery int
-		for _, cont := range containers {
-			if hatcheryName, ok := cont.Labels[LabelHatchery]; ok && hatcheryName == h.Config.Name {
-				nbContainersFromHatchery++
-			}
-		}
+		nbContainersFromHatchery := len(containers)
 
 		// If client has enough space to start a container
 		if nbContainersFromHatchery < h.dockerClients[dname].MaxContainers {
@@ -274,7 +262,10 @@ func (h *HatcherySwarm) SpawnWorker(ctx context.Context, spawnArgs hatchery.Spaw
 		if enginesFull {
 			hatchery.RecordLimitReached(h, sdk.HatcheryLimitWorkers)
 		}
-		return fmt.Errorf("unable to found suitable docker engine")
+		if listErr == nil {
+			listErr = fmt.Errorf("unable to found suitable docker engine")
+		}
+		return spawnError(listErr, "no docker engine available")
 	}
 
 	//Memory for the worker
@@ -294,7 +285,7 @@ func (h *HatcherySwarm) SpawnWorker(ctx context.Context, spawnArgs hatchery.Spaw
 				memory, err = strconv.ParseInt(r.Value, 10, 64)
 				if err != nil {
 					log.Warn(ctx, "hatchery> swarm> SpawnWorker>Unable to parse memory requirement %d :%v", memory, err)
-					return err
+					return spawnError(err, "invalid memory requirement %q", r.Value)
 				}
 			} else if r.Type == sdk.ServiceRequirement {
 				//Create a network if not already created
@@ -618,7 +609,7 @@ func (h *HatcherySwarm) CanAllocateResources(ctx context.Context, model sdk.Work
 	var lastError error
 	var full bool
 	for dockerName, dockerClient := range h.dockerClients {
-		if dockerClient.drained.Load() {
+		if !dockerClient.available() {
 			continue
 		}
 		// List all containers to check if we can spawn a new one

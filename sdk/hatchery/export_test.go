@@ -17,3 +17,8 @@ func CanRunJobWithModelV2ForTest(ctx context.Context, h InterfaceWithModels, req
 }
 
 var CheckCapacities = checkCapacities
+
+// SpawnWorkerForJob exposes spawnWorkerForJob for a workflow v2 job.
+func SpawnWorkerForJob(ctx context.Context, h Interface, jobID, region string, model sdk.WorkerStarterWorkerModel) bool {
+	return spawnWorkerForJob(ctx, h, workerStarterRequest{id: jobID, region: region, model: model})
+}

@@ -106,9 +106,9 @@ func (c *client) V2HatcheryTakeJob(ctx context.Context, regionName string, jobRu
 	return &jobRun, nil
 }
 
-func (c *client) V2HatcheryReleaseJob(ctx context.Context, regionName string, jobRunID string) error {
+func (c *client) V2HatcheryReleaseJob(ctx context.Context, regionName string, jobRunID string, mods ...RequestModifier) error {
 	path := fmt.Sprintf("/v2/queue/%s/job/%s/hatchery/take", regionName, jobRunID)
-	if _, err := c.DeleteJSON(ctx, path, nil); err != nil {
+	if _, err := c.DeleteJSON(ctx, path, nil, mods...); err != nil {
 		return err
 	}
 	return nil

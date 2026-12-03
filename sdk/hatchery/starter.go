@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ovh/cds/sdk"
+	"github.com/ovh/cds/sdk/cdsclient"
 	cdslog "github.com/ovh/cds/sdk/log"
 	"github.com/ovh/cds/sdk/namesgenerator"
 	"github.com/ovh/cds/sdk/telemetry"
@@ -308,7 +309,12 @@ func spawnWorkerForJob(ctx context.Context, h Interface, j workerStarterRequest)
 			}
 			next()
 			ctx, next = telemetry.Span(ctx, "hatchery.releaseJob")
-			if err := h.CDSClientV2().V2HatcheryReleaseJob(ctx, j.region, arg.JobID); err != nil {
+			// A job released because the hatchery's infrastructure did not answer goes back to the queue without counting as a failed attempt
+			var releaseMods []cdsclient.RequestModifier
+			if sdk.ErrorIs(errSpawn, sdk.ErrServiceUnavailable) {
+				releaseMods = append(releaseMods, cdsclient.WithQueryParameter("unavailable", "true"))
+			}
+			if err := h.CDSClientV2().V2HatcheryReleaseJob(ctx, j.region, arg.JobID, releaseMods...); err != nil {
 				log.ErrorWithStackTrace(ctx, err)
 			}
 			next()
