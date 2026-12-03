@@ -130,3 +130,37 @@
 ::ng-deep .theme-popup .ant-popover-inner-content {
     padding: 8px;
 }
+// The dropdown menus render in the overlay container, out of reach of the component styles.
+::ng-deep .navbar-menu {
+  min-width: 240px;
+  padding: 4px 0;
+
+  .ant-dropdown-menu-item-group-title {
+    padding: 8px 16px 2px;
+    color: rgba(0, 0, 0, 0.6);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .ant-dropdown-menu-item {
+    margin: 0;
+    padding: 6px 16px;
+
+    // ng-zorro wraps the icon and the label together: the space goes on the icon.
+    .anticon {
+      margin-right: 10px;
+      font-size: 14px;
+      opacity: 0.75;
+    }
+  }
+
+  .ant-dropdown-menu-item-divider {
+    margin: 4px 0;
+  }
+}
+
+::ng-deep body.night .navbar-menu .ant-dropdown-menu-item-group-title {
+  color: rgba(255, 255, 255, 0.6);
+}

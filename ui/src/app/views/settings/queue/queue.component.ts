@@ -43,7 +43,7 @@ export class QueueComponent implements OnInit, OnDestroy {
         this.path = [<PathItem>{
             translate: 'common_settings'
         }, <PathItem>{
-            text: 'Current CDS jobs queue'
+            text: 'Jobs queue'
         }];
     }
 

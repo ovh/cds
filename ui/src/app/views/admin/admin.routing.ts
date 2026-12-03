@@ -52,7 +52,7 @@ const routes: Routes = [
             {
                 path: 'services',
                 component: ServiceListComponent,
-                data: { title: 'Services' }
+                data: { title: 'CDS Services' }
             },
             {
                 path: 'services/:name',
