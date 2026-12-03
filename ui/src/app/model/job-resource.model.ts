@@ -191,6 +191,22 @@ export class HatcheryCapacityView {
     hatchery_name: string;
     capacity: HatcheryCapacity;
     updated: string;
+    jobs: Array<JobResourceReport>;
+}
+
+/** A zero maximum means unlimited. */
+export class RegionCapacity {
+    region: string;
+    model_type: string;
+    workers: number;
+    max_workers: number;
+    vcpu: number;
+    max_vcpu: number;
+    limit_reached: Array<string>;
+    efficiency: number;
+    jobs_waiting: number;
+    /** Hatcheries reporting a capacity: none when only jobs waiting make the type known. */
+    hatcheries: number;
 }
 
 export class JobResourceFormat {

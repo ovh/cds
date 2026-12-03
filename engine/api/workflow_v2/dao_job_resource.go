@@ -338,3 +338,30 @@ func ReportJobResources(ctx context.Context, db gorp.SqlExecutor, f JobResourceA
 	}
 	return res, nil
 }
+
+func CountWaitingRunJobsByRegionAndModelType(ctx context.Context, db gorp.SqlExecutor) (map[[2]string]int64, error) {
+	var rows []struct {
+		Region    string `db:"region"`
+		ModelType string `db:"model_type"`
+		Count     int64  `db:"count"`
+	}
+	if _, err := db.Select(&rows, `SELECT COALESCE(region, '') AS region, COALESCE(model_type, '') AS model_type, COUNT(*) AS count
+		FROM v2_workflow_run_job WHERE status = $1 GROUP BY 1, 2`, string(sdk.V2WorkflowRunJobStatusWaiting)); err != nil {
+		return nil, sdk.WithStack(err)
+	}
+	res := make(map[[2]string]int64, len(rows))
+	for _, r := range rows {
+		res[[2]string{r.Region, r.ModelType}] = r.Count
+	}
+	return res, nil
+}
+
+func CountQueuedRunJobsByStatusInRegions(ctx context.Context, db gorp.SqlExecutor, regions []string) ([]sdk.V2QueueCount, error) {
+	counts := []sdk.V2QueueCount{}
+	if _, err := db.Select(&counts, `SELECT status AS value, COUNT(*) AS count
+		FROM v2_workflow_run_job WHERE status = ANY($1) AND region = ANY($2)
+		GROUP BY status ORDER BY count DESC`, pq.StringArray(sdk.V2WorkflowRunJobQueuedStatuses), pq.StringArray(regions)); err != nil {
+		return nil, sdk.WithStack(err)
+	}
+	return counts, nil
+}

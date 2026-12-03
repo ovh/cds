@@ -157,7 +157,8 @@ workers than its maximum is limited by something else, and it says what.
 ## 3 — Aggregations
 
 The jobs of a run marked to delete are left out of the aggregations of the reports and of the hatchery
-views: the run is on its way out, its jobs no longer describe the project.
+views: the run is on its way out, its jobs no longer describe the project. The counts of the queue
+(§3.4) count every queued job, as the queue does.
 
 ### 3.1 Per Project, Workflow and Job
 
@@ -199,6 +200,15 @@ used by its running jobs — and counts the completed jobs per verdict. They are
 hatchery, its region and model type, never a project, workflow or job, which would both expose their
 names to whoever reads the metrics and create one series per job.
 
+### 3.4 Per Region and Model Type
+
+The capacity of the hatcheries of a region is summed per worker model type — `docker`, `openstack`,
+`vsphere` — never per hatchery: workers running and maximum, vCPU allocated and maximum, the limits
+reached, the CPU efficiency of the running jobs, and the number of jobs waiting. Types are not merged
+further, as two virtual machine providers do not share capacity. A type with jobs waiting and no
+hatchery reporting its capacity says so, rather than reading as unlimited. These figures are shared
+for a few seconds, as every open overview page reads them.
+
 ---
 
 ## 4 — Visibility
@@ -210,8 +220,12 @@ names to whoever reads the metrics and create one series per job.
 | Aggregations per project, workflow and job | users who can read the project, where the feature is enabled (§4.1) |
 | Rankings across projects | users with the `manage-hatchery` global role |
 | A hatchery with its running jobs | users with the `manage-hatchery` global role |
+| Capacity per region and model type, job activity page | administrators; the other users only when the API configuration opens it to them (`queueOverviewEnabled`, off by default), then for the regions they have the `list` or the `execute` role on: a user sees CDS where their jobs run |
 
 Administrators see everything.
+
+The capacity per region and model type is a set of figures: it names no hatchery, project, workflow
+or job. Its figures cover the whole region, not only the jobs the user can see.
 
 Knowing which hatchery took a job is not the same as knowing what a hatchery holds. A user sees the
 hatchery of the jobs they can see, as the job and the queue already show it; the capacity, the
@@ -223,7 +237,8 @@ allowed to see a hatchery with its running jobs.
 The report of a job and the resources page of a project are behind the `job-resource-report` feature:
 maintainers and administrators always see them, the other users only where the feature is enabled,
 its rule being given the `project_key`. Where it is not enabled, the job shows no resources, the page
-is not offered, and their API answers forbidden. Workers and hatcheries report whatever the feature.
+is not offered, and their API answers forbidden. The job activity page is not behind it. Workers and
+hatcheries report whatever the feature.
 
 ### 4.2 Who Writes
 
@@ -246,11 +261,14 @@ icon-only controls carry a label.
 
 ### 5.2 Worker Capacity
 
-An administration page gives the worker capacity of CDS and answers "the hatchery runs 50 workers,
-why not more". It shows one card per hatchery, the ones that declined jobs first: the limit that made
-it decline them, and its consumption drawn against each of its limits. The lines are drawn against
-the limit, never against the data, so that a small hatchery never looks full. The page is refreshed
-every 30 seconds.
+An administration page, **Worker capacity**, answers "the hatchery runs 50 workers, why not more". It
+shows one card per hatchery, the ones that declined jobs first: the limit that made it decline them,
+its consumption drawn against each of its limits, how its running jobs use what was allocated to them
+with their verdicts so far, and, on demand, the list of these jobs with project, workflow, job,
+flavor requested and provisioned, current and peak usage.
+
+The lines are drawn against the limit, never against the data, so that a small hatchery never looks
+full. The page is refreshed every 30 seconds.
 
 ### 5.3 Job
 
@@ -287,6 +305,14 @@ name in another repository — or to a flavor. It reads from the summary to the 
   out, all their runs fitting or not measured, is said, and they can be listed too. The list keeps
   at most a thousand job and flavor pairs, those leaving the most CPU unused, and says how many it
   left out.
+
+### 5.5 Job Activity
+
+A **Job activity** page (see [job-activity.md](../ui/specs/job-activity.md)), next to the jobs queue,
+tells for the regions the user can see how many jobs are in each state, whatever their project, and
+where jobs wait — the capacity per region and model type of §3.4, the types with jobs waiting first.
+A user whose job waits reads there whether CDS is busy and whether the type it asked for is full, and
+on which limit.
 
 ### 5.6 Resource Usage
 

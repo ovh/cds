@@ -16,6 +16,7 @@ type APIConfig struct {
 	ProjectCreationDisabled      bool   `json:"project_creation_disabled"`
 	ProjectInfoCreationDisabled  string `json:"project_info_creation_disabled,omitempty"`
 	ProjectVCSManagementDisabled bool   `json:"project_vcs_management_disabled,omitempty"`
+	QueueOverviewEnabled         bool   `json:"queue_overview_enabled,omitempty"`
 }
 
 type TCPServer struct {

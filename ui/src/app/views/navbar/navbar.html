@@ -113,6 +113,9 @@
           }
           <div nz-menu-divider></div>
           <div nz-menu-group nzTitle="Monitoring" role="group" aria-label="Monitoring">
+            @if (currentAuthSummary.isAdmin() || apiConfig?.queue_overview_enabled) {
+              <a nz-menu-item href="#" [routerLink]="['settings', 'job-activity']"><span nz-icon nzType="global" nzTheme="outline" aria-hidden="true"></span>Job activity</a>
+            }
             <a nz-menu-item href="#" [routerLink]="['settings', 'queue']"><span nz-icon nzType="unordered-list" nzTheme="outline" aria-hidden="true"></span>Jobs queue</a>
           </div>
           <div nz-menu-divider></div>

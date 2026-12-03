@@ -1,10 +1,17 @@
 import { ChangeDetectionStrategy, ChangeDetectorRef, Component, inject, OnDestroy, OnInit } from '@angular/core';
-import { HatcheryCapacityView, HatcheryLimit, JobResourceFormat } from 'app/model/job-resource.model';
+import {
+    HatcheryCapacityView,
+    HatcheryLimit,
+    JobResourceFormat,
+    JobResourceReport,
+    JobResourceVerdict
+} from 'app/model/job-resource.model';
 import { JobResourceService } from 'app/service/job-resource/job-resource.service';
 import { PathItem } from 'app/shared/breadcrumb/breadcrumb.component';
 import { AutoUnsubscribe } from 'app/shared/decorator/autoUnsubscribe';
 import { ErrorUtils } from 'app/shared/error.utils';
 import { NzMessageService } from 'ng-zorro-antd/message';
+import { NzTableSortFn, NzTableSortOrder } from 'ng-zorro-antd/table';
 import { interval, lastValueFrom, Subscription } from 'rxjs';
 
 export class HatcheryMeter {
@@ -17,11 +24,22 @@ export class HatcheryMeter {
     over: boolean;
 }
 
+export class HatcheryUsage {
+    value: string;
+    percent: number;
+    caption: string;
+}
+
 export class HatcheryCard {
     view: HatcheryCapacityView;
     meters: Array<HatcheryMeter>;
     declining: string;
+    cpu: HatcheryUsage;
+    memory: HatcheryUsage;
+    verdicts: { [verdict: string]: number };
 }
+
+export type RunningJobSortKey = 'project' | 'workflow' | 'job' | 'flavor' | 'cpu' | 'memory' | 'verdict';
 
 /** See job-resource-report.md §5.2. */
 @Component({
@@ -34,6 +52,16 @@ export class HatcheryCard {
 @AutoUnsubscribe()
 export class WorkerCapacityComponent implements OnInit, OnDestroy {
     static readonly REFRESH_DELAY = 30000;
+    static readonly JOBS_PAGE_SIZE = 50;
+    static readonly VERDICT_SEVERITY: { [verdict: string]: number } = {
+        [JobResourceVerdict.OOM]: 4,
+        [JobResourceVerdict.Undersized]: 3,
+        [JobResourceVerdict.Oversized]: 2,
+        [JobResourceVerdict.Fits]: 1,
+        [JobResourceVerdict.Unknown]: 0
+    };
+
+    readonly format = JobResourceFormat;
 
     path: Array<PathItem> = [<PathItem>{ translate: 'common_admin' }, <PathItem>{ text: 'Worker capacity' }];
 
@@ -41,6 +69,26 @@ export class WorkerCapacityComponent implements OnInit, OnDestroy {
     loaded = false;
     cards: Array<HatcheryCard> = [];
     refreshSubscription: Subscription;
+    /** An id rather than a card, so that the drawer survives the refreshes. */
+    jobsHatcheryID: string = null;
+
+    readonly jobsSortFns: { [key in RunningJobSortKey]: NzTableSortFn<JobResourceReport> } = {
+        project: (a, b) => (a.project_key ?? '').localeCompare(b.project_key ?? ''),
+        workflow: (a, b) => (a.workflow_name ?? '').localeCompare(b.workflow_name ?? '') || (a.run_number ?? 0) - (b.run_number ?? 0),
+        job: (a, b) => (a.job_id ?? '').localeCompare(b.job_id ?? ''),
+        flavor: (a, b) => WorkerCapacityComponent.flavor(a).localeCompare(WorkerCapacityComponent.flavor(b)),
+        // A job not measured yet sorts below any measure.
+        cpu: (a, b) => (a.usage?.cpu_current ?? -1) - (b.usage?.cpu_current ?? -1),
+        memory: (a, b) => (a.usage?.memory_current ?? -1) - (b.usage?.memory_current ?? -1),
+        verdict: (a, b) => WorkerCapacityComponent.severity(a) - WorkerCapacityComponent.severity(b)
+            || (a.usage?.cpu_current ?? -1) - (b.usage?.cpu_current ?? -1)
+    };
+    readonly jobsSortDirections: Array<NzTableSortOrder> = ['descend', 'ascend'];
+    jobsSortKey: RunningJobSortKey = 'verdict';
+    jobsSortDescending = true;
+    jobsPageIndex = 1;
+    jobsPageSize = WorkerCapacityComponent.JOBS_PAGE_SIZE;
+    readonly jobsPageSizeOptions = [25, 50, 100, 200];
 
     private _cd = inject(ChangeDetectorRef);
     private _jobResourceService = inject(JobResourceService);
@@ -69,8 +117,75 @@ export class WorkerCapacityComponent implements OnInit, OnDestroy {
         this._cd.markForCheck();
     }
 
+    get jobsCard(): HatcheryCard {
+        return this.cards.find(c => c.view.hatchery_id === this.jobsHatcheryID) ?? null;
+    }
+
+    showJobs(card: HatcheryCard): void {
+        this.jobsHatcheryID = card.view.hatchery_id;
+        this.jobsPageIndex = 1;
+        this._cd.markForCheck();
+    }
+
+    closeJobs(): void {
+        this.jobsHatcheryID = null;
+        this._cd.markForCheck();
+    }
+
+    jobsSortOrder(key: RunningJobSortKey): NzTableSortOrder {
+        if (this.jobsSortKey !== key) {
+            return null;
+        }
+        return this.jobsSortDescending ? 'descend' : 'ascend';
+    }
+
+    jobsSortChange(key: RunningJobSortKey, order: NzTableSortOrder): void {
+        // Clicking a column resets the others, which report it with a null order.
+        if (!order) {
+            return;
+        }
+        this.jobsSortKey = key;
+        this.jobsSortDescending = order === 'descend';
+    }
+
+    /** The sorters of ng-zorro only answer the mouse: the headers also sort from the keyboard. */
+    jobsSortFromKeyboard(key: RunningJobSortKey, event: Event): void {
+        event.preventDefault();
+        if (this.jobsSortKey === key) {
+            this.jobsSortDescending = !this.jobsSortDescending;
+        } else {
+            this.jobsSortKey = key;
+            this.jobsSortDescending = true;
+        }
+        this._cd.markForCheck();
+    }
+
+    jobsAriaSort(key: RunningJobSortKey): string {
+        if (this.jobsSortKey !== key) {
+            return null;
+        }
+        return this.jobsSortDescending ? 'descending' : 'ascending';
+    }
+
+    memoryAllocated(r: JobResourceReport): number {
+        return JobResourceReport.memoryAllocated(r);
+    }
+
+    flavorChanged(r: JobResourceReport): boolean {
+        const a = r.allocation;
+        return !!a?.flavor_requested && !!a?.flavor && a.flavor_requested !== a.flavor;
+    }
+
     trackCard(card: HatcheryCard): string {
         return card.view.hatchery_id;
+    }
+
+    static flavor(r: JobResourceReport): string {
+        return r.allocation?.flavor || r.allocation?.flavor_requested || r.flavor || '';
+    }
+
+    static severity(r: JobResourceReport): number {
+        return WorkerCapacityComponent.VERDICT_SEVERITY[r.verdict] ?? 0;
     }
 
     static card(view: HatcheryCapacityView): HatcheryCard {
@@ -95,10 +210,33 @@ export class WorkerCapacityComponent implements OnInit, OnDestroy {
                 meters.push(meter(HatcheryLimit.Memory, 'Memory', c.memory, c.max_memory, v => JobResourceFormat.bytes(v)));
             }
         }
+
+        const jobs = view.jobs ?? [];
+        const measured = jobs.filter(j => !!j.usage);
+        const cpuJobs = measured.filter(j => j.allocation?.vcpu > 0);
+        const cpuAllocated = cpuJobs.reduce((n, j) => n + j.allocation.vcpu, 0);
+        const cpuUsed = cpuJobs.reduce((n, j) => n + (j.usage.cpu_current ?? 0), 0);
+        const memoryJobs = measured.filter(j => JobResourceReport.memoryAllocated(j) > 0);
+        const memoryAllocated = memoryJobs.reduce((n, j) => n + JobResourceReport.memoryAllocated(j), 0);
+        const memoryUsed = memoryJobs.reduce((n, j) => n + (j.usage.memory_current ?? 0), 0);
+        const verdicts: { [verdict: string]: number } = {};
+        jobs.forEach(j => verdicts[j.verdict || 'unknown'] = (verdicts[j.verdict || 'unknown'] ?? 0) + 1);
+
         return {
             view,
             meters,
-            declining: JobResourceFormat.limitsLabel(reached)
+            declining: JobResourceFormat.limitsLabel(reached),
+            cpu: cpuAllocated > 0 ? {
+                value: `${JobResourceFormat.cores(cpuUsed)} / ${JobResourceFormat.cores(cpuAllocated)}`,
+                percent: JobResourceFormat.boundedPercent(cpuUsed, cpuAllocated),
+                caption: `${JobResourceFormat.percent(cpuUsed / cpuAllocated)} of the vCPU allocated to the running jobs is used now`
+            } : null,
+            memory: memoryAllocated > 0 ? {
+                value: `${JobResourceFormat.bytes(memoryUsed)} / ${JobResourceFormat.bytes(memoryAllocated)}`,
+                percent: JobResourceFormat.boundedPercent(memoryUsed, memoryAllocated),
+                caption: `${JobResourceFormat.percent(memoryUsed / memoryAllocated)} of the memory allocated to them is used now`
+            } : null,
+            verdicts
         };
     }
 }

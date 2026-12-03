@@ -1,0 +1,109 @@
+@use '../../../shared/resource-viz/resource-viz' as viz;
+
+@include viz.host-tokens;
+@include viz.readable-secondary-texts;
+
+:host {
+  display: block;
+}
+
+.section-header {
+  margin-bottom: 8px;
+
+  h3 {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    font-size: 15px;
+    font-weight: 500;
+  }
+}
+
+.pending {
+  color: var(--viz-text-secondary);
+  font-style: italic;
+}
+
+// The cards of a row share its height.
+.cell {
+  display: flex;
+}
+
+.capacity {
+  flex: 1;
+  min-width: 0;
+
+  ::ng-deep {
+    .ant-card-head {
+      min-height: 0;
+      padding: 4px 12px;
+    }
+
+    .ant-card-body {
+      padding: 8px 12px;
+    }
+
+    .ant-alert {
+      padding: 2px 8px;
+      font-size: 12px;
+    }
+  }
+
+  // A type declining jobs is outlined: its alert says so, the border only repeats it.
+  &.declining {
+    border-color: var(--viz-declining);
+  }
+}
+
+.card-title {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+
+  .separator {
+    color: var(--viz-text-secondary);
+  }
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.waiting {
+  color: var(--viz-text-secondary);
+
+  .waiting-count {
+    color: var(--viz-text);
+    font-size: 16px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+// Sets the capacity of the hatcheries apart from the jobs waiting for it.
+.supply-caption {
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--viz-border);
+  color: var(--viz-text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.no-hatchery {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+}

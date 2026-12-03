@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, Input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, HostBinding, Input } from '@angular/core';
 
 /** Drawn against the limit, never against the data, see job-resource-report.md §5.2. */
 @Component({
@@ -18,6 +18,10 @@ export class CapacityMeterComponent {
     @Input() unlimited = false;
     @Input() reached = false;
     @Input() over = false;
+    @Input() usage = false;
+    @Input() caption: string;
+    /** Single line layout, for small boxes. */
+    @HostBinding('class.inline') @Input() inline = false;
 
     get hasBar(): boolean {
         return this.percent !== null && this.percent !== undefined && !isNaN(this.percent);

@@ -264,6 +264,7 @@ type Configuration struct {
 		JobResourceOversizedPercent          int64  `toml:"jobResourceOversizedPercent" comment:"A job using at most this percentage of its CPU (p95) and memory (peak) is oversized" json:"jobResourceOversizedPercent" default:"50"`
 		JobResourceUndersizedMemoryPercent   int64  `toml:"jobResourceUndersizedMemoryPercent" comment:"A job whose memory peak reaches this percentage of its memory is undersized" json:"jobResourceUndersizedMemoryPercent" default:"90"`
 		JobResourceUndersizedPressurePercent int64  `toml:"jobResourceUndersizedPressurePercent" comment:"A job stalled on CPU or memory for this percentage of its duration is undersized" json:"jobResourceUndersizedPressurePercent" default:"10"`
+		QueueOverviewEnabled                 bool   `toml:"queueOverviewEnabled" comment:"Show every user the overview of the queue of the regions they can see, whatever the project: jobs per status and capacity per region and model type. Administrators always see it" json:"queueOverviewEnabled" default:"false"`
 	} `toml:"workflowv2" comment:"######################\n 'Workflow V2' global configuration \n######################" json:"workflowv2"`
 	Entity struct {
 		RoutineDelay      int64  `toml:"routineDelay" comment:"Delay in minutes between to run of entities purge" json:"routineDelay" default:"15"`

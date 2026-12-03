@@ -1,0 +1,29 @@
+<div class="section-header">
+  <h3 id="queue-lifecycle-title">Life of a job
+    <app-info-tip text="Every job queued in these regions, whatever its project; legacy jobs have no region and are not counted"></app-info-tip></h3>
+</div>
+
+<div class="band" role="group" aria-labelledby="queue-lifecycle-title">
+  <ol class="states">
+    @for (s of states; track trackState(s); let last = $last) {
+      <li class="state">
+        <ng-container *ngTemplateOutlet="chip; context: { $implicit: s }"></ng-container>
+        @if (!last) {
+          <span class="arrow" aria-hidden="true"><span nz-icon nzType="arrow-right" nzTheme="outline"></span></span>
+          <span class="cds-sr-only">then</span>
+        }
+      </li>
+    }
+  </ol>
+  <span class="state-chip retrying">
+    <nz-badge [nzColor]="retrying.color" [nzText]="(retrying.count ?? '–') + ' being retried'"></nz-badge>
+  </span>
+</div>
+
+<ng-template #chip let-s>
+  <span class="state-chip">
+    <nz-badge [nzColor]="s.color" [nzText]="s.status"></nz-badge>
+    <app-info-tip [text]="s.caption"></app-info-tip>
+    <span class="count">{{s.count ?? '–'}}</span>
+  </span>
+</ng-template>
