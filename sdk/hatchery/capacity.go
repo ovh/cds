@@ -14,14 +14,14 @@ import (
 
 // ResourceCapacity: memory in bytes, a zero maximum meaning no such limit.
 type ResourceCapacity struct {
-	// MaxWorkers is a provider limit, reported instead of the configured one when lower.
-	MaxWorkers int64
-	// Workers is counted the way the provider counts against MaxWorkers.
-	Workers   int64
-	VCPU      int64
-	MaxVCPU   int64
-	Memory    int64
-	MaxMemory int64
+	VCPU          int64
+	MaxVCPU       int64
+	Memory        int64
+	MaxMemory     int64
+	Containers    int64
+	MaxContainers int64
+	GroupedBy     string
+	Groups        []sdk.HatcheryCapacityGroup
 }
 
 type InterfaceWithCapacity interface {
@@ -93,9 +93,8 @@ func Capacity(ctx context.Context, h InterfaceWithModels) (sdk.HatcheryCapacity,
 			return c, err
 		}
 		c.VCPU, c.MaxVCPU, c.Memory, c.MaxMemory = r.VCPU, r.MaxVCPU, r.Memory, r.MaxMemory
-		if r.MaxWorkers > 0 && (c.MaxWorkers == 0 || r.MaxWorkers < c.MaxWorkers) {
-			c.Workers, c.MaxWorkers = r.Workers, r.MaxWorkers
-		}
+		c.Containers, c.MaxContainers = r.Containers, r.MaxContainers
+		c.GroupedBy, c.Groups = r.GroupedBy, r.Groups
 	}
 	return c, nil
 }

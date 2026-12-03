@@ -53,7 +53,7 @@ func TestHatcherySwarm_ResourceCapacity(t *testing.T) {
 	h.dockerClients["drained"].MaxContainers = 5
 	h.dockerClients["drained"].drained.Store(true)
 
-	// Same count as CanAllocateResources: exited and service containers too, not another hatchery's.
+	// Same count as CanAllocateResources: stopped and service containers too, not another hatchery's, nor a drained engine.
 	gock.New("https://lolcat.local").Get("/v6.66/containers/json").Reply(http.StatusOK).JSON([]types.Container{
 		{ID: "w1", Labels: map[string]string{LabelHatchery: "swarmy", LabelWorkerName: "swarmy-w1"}, State: "running"},
 		{ID: "w2", Labels: map[string]string{LabelHatchery: "swarmy", LabelWorkerName: "swarmy-w2"}, State: "exited"},
@@ -63,7 +63,12 @@ func TestHatcherySwarm_ResourceCapacity(t *testing.T) {
 
 	c, err := h.ResourceCapacity(context.TODO())
 	require.NoError(t, err)
-	require.Equal(t, hatchery.ResourceCapacity{Workers: 3, MaxWorkers: 10}, c)
+	require.Equal(t, hatchery.ResourceCapacity{
+		Containers: 3, MaxContainers: 10, GroupedBy: sdk.HatcheryCapacityByEngine,
+		Groups: []sdk.HatcheryCapacityGroup{{Name: "default", Max: 10, Counts: map[string]int64{
+			sdk.HatcheryCapacityWorker: 1, sdk.HatcheryCapacityService: 1, sdk.HatcheryCapacityStopped: 1,
+		}}},
+	}, c)
 
 	// With a CPU limit, the running workers hold their vCPU.
 	h.Config.DefaultCPU = 1.5

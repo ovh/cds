@@ -87,6 +87,119 @@
   }
 }
 
+// Kinds of a group in the first categorical slots, validated as a set; their counts are always written next to them.
+.k-worker {
+  background-color: #2a78d6;
+}
+
+.k-service {
+  background-color: #eb6834;
+}
+
+.k-stopped {
+  background-color: #1baf7a;
+}
+
+:host-context(.night) {
+  .k-worker {
+    background-color: #3987e5;
+  }
+
+  .k-service {
+    background-color: #d95926;
+  }
+
+  .k-stopped {
+    background-color: #199e70;
+  }
+}
+
+.groups {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--viz-border);
+
+  .groups-title {
+    color: var(--viz-text-secondary);
+    font-size: 12px;
+  }
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.group-head {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+
+  .group-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .group-value {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+}
+
+// Drawn against the maximum of the group: the empty track is the room left.
+.stack {
+  display: flex;
+  flex-direction: row;
+  gap: 2px;
+  height: 8px;
+  border-radius: 4px;
+  overflow: hidden;
+  background-color: var(--viz-segment-track);
+
+  .segment {
+    flex-grow: 0;
+    flex-shrink: 1;
+    min-width: 2px;
+  }
+}
+
+.group-detail {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+  color: var(--viz-text-secondary);
+
+  .part {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .swatch {
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+  }
+
+  // As the limits reached of the meters.
+  .group-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-weight: 500;
+    color: var(--viz-alert-text);
+  }
+}
+
 .usage {
   display: flex;
   flex-direction: column;
