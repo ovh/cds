@@ -1,5 +1,7 @@
 import { ChangeDetectionStrategy, ChangeDetectorRef, Component, inject, OnDestroy, OnInit } from '@angular/core';
 import {
+    HatcheryCapacityGroup,
+    HatcheryCapacityGroupedBy,
     HatcheryCapacityView,
     HatcheryLimit,
     JobResourceFormat,
@@ -22,6 +24,18 @@ export class HatcheryMeter {
     unlimited: boolean;
     reached: boolean;
     over: boolean;
+    caption?: string;
+}
+
+/** Segments are only drawn for a group with a maximum of its own. */
+export class HatcheryGroupRow {
+    name: string;
+    value: string;
+    status: string;
+    over: boolean;
+    segments: Array<{ kind: string, percent: number }>;
+    parts: Array<{ kind: string, label: string }>;
+    size: string;
 }
 
 export class HatcheryUsage {
@@ -33,6 +47,8 @@ export class HatcheryUsage {
 export class HatcheryCard {
     view: HatcheryCapacityView;
     meters: Array<HatcheryMeter>;
+    groupsTitle: string;
+    groups: Array<HatcheryGroupRow>;
     declining: string;
     cpu: HatcheryUsage;
     memory: HatcheryUsage;
@@ -203,6 +219,12 @@ export class WorkerCapacityComponent implements OnInit, OnDestroy {
         });
         if (c) {
             meters.push(meter(HatcheryLimit.Workers, 'Workers', c.workers, c.max_workers, v => `${v}`));
+            if (c.max_containers > 0 || c.containers > 0) {
+                meters.push({
+                    ...meter(HatcheryLimit.Containers, 'Containers', c.containers, c.max_containers, v => `${v}`),
+                    caption: 'Workers, their services, and stopped containers not removed yet'
+                });
+            }
             if (c.max_vcpu > 0 || c.vcpu > 0) {
                 meters.push(meter(HatcheryLimit.VCPU, 'vCPU', c.vcpu, c.max_vcpu, v => `${v}`));
             }
@@ -222,9 +244,17 @@ export class WorkerCapacityComponent implements OnInit, OnDestroy {
         const verdicts: { [verdict: string]: number } = {};
         jobs.forEach(j => verdicts[j.verdict || 'unknown'] = (verdicts[j.verdict || 'unknown'] ?? 0) + 1);
 
+        const byEngine = c?.grouped_by === HatcheryCapacityGroupedBy.Engine;
+        const groups = (c?.groups ?? []).map(g => WorkerCapacityComponent.groupRow(g, byEngine ? 'container' : 'VM'));
+        if (!byEngine) {
+            groups.sort((a, b) => b.total - a.total || a.row.name.localeCompare(b.row.name));
+        }
+
         return {
             view,
             meters,
+            groupsTitle: byEngine ? 'Per docker engine' : 'Per flavor',
+            groups: groups.map(g => g.row),
             declining: JobResourceFormat.limitsLabel(reached),
             cpu: cpuAllocated > 0 ? {
                 value: `${JobResourceFormat.cores(cpuUsed)} / ${JobResourceFormat.cores(cpuAllocated)}`,
@@ -237,6 +267,30 @@ export class WorkerCapacityComponent implements OnInit, OnDestroy {
                 caption: `${JobResourceFormat.percent(memoryUsed / memoryAllocated)} of the memory allocated to them is used now`
             } : null,
             verdicts
+        };
+    }
+
+    static groupRow(g: HatcheryCapacityGroup, unit: string): { row: HatcheryGroupRow, total: number } {
+        const counts = g.counts ?? {};
+        const kinds = JobResourceFormat.CAPACITY_KINDS.filter(k => counts[k.kind] > 0);
+        const total = kinds.reduce((n, k) => n + counts[k.kind], 0);
+        const plural = (n: number) => n === 1 ? unit : `${unit}s`;
+        const scale = Math.max(g.max ?? 0, total);
+        const size = [
+            g.vcpu > 0 ? `${g.vcpu} vCPU` : null,
+            g.memory > 0 ? JobResourceFormat.bytes(g.memory) : null
+        ].filter(v => !!v).join(' · ');
+        return {
+            total,
+            row: {
+                name: g.name,
+                value: g.max > 0 ? `${total} / ${g.max} ${plural(g.max)}` : `${total} ${plural(total)}`,
+                status: !(g.max > 0) ? null : (total > g.max ? 'Over the limit' : (total === g.max ? 'Full' : null)),
+                over: g.max > 0 && total > g.max,
+                segments: g.max > 0 ? kinds.map(k => ({ kind: k.kind, percent: counts[k.kind] / scale * 100 })) : null,
+                parts: kinds.map(k => ({ kind: k.kind, label: `${counts[k.kind]} ${counts[k.kind] === 1 ? k.one : k.many}` })),
+                size
+            }
         };
     }
 }

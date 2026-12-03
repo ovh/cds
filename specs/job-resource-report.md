@@ -118,11 +118,17 @@ Then a verdict, the first matching one:
 |---|---|
 | `oom` | the hatchery reports the worker or a service was killed for memory, or the worker saw an out of memory kill |
 | `unknown` | no usage could be measured |
-| `undersized` | memory ratio ≥ 90 %, or CPU or memory pressure ≥ 10 % of the job duration |
-| `oversized` | CPU ratio ≤ 50 % and memory ratio ≤ 50 %: the job would fit in half the resources; never for a job on the hatchery default size, which it did not choose |
+| `undersized` | memory ratio ≥ 90 %, or memory pressure ≥ 10 % of the job duration; never for a job on the hatchery default size |
+| `oversized` | CPU ratio ≤ 50 % and memory ratio ≤ 50 %: the job would fit in half the resources; never for a job on the hatchery default size |
 | `fits` | otherwise |
 
 The thresholds are API configuration; the values above are the defaults.
+
+A job on the hatchery default size did not choose it, so it is told neither to shrink nor to grow;
+running out of memory still gives `oom`. CPU pressure never makes a job undersized: a job using every
+core it sees — a parallel build sized on the number of processors — stalls on CPU whatever its size,
+and a container without CPU limit stalls on its neighbours on the host. Lacking CPU makes a job
+slower, lacking memory makes it fail. The CPU pressure is still reported.
 
 While the job runs, the same values are computed up to now each time the report is read, and the
 verdict is shown as provisional.
@@ -139,9 +145,27 @@ counts its CPU request as its vCPU.
 
 Each hatchery reports with its heartbeat:
 
-- its limits: maximum workers, and where it has them maximum vCPU and memory;
+- its limits: maximum workers, and where it has them maximum vCPU, memory and containers;
 - its consumption against each limit;
-- the limit that made it decline a job since its previous heartbeat, if any.
+- the limit that made it decline a job since its previous heartbeat, if any;
+- what its consumption is made of, in groups.
+
+Workers are always counted against the maximum workers of the hatchery configuration. A swarm
+hatchery also limits the containers of each docker engine: a worker, the services started next to
+it, and the containers stopped and not removed yet all count against it, so it can decline jobs with
+fewer workers than its maximum. Its containers are reported apart from its workers, against the sum
+of the maximums of its engines, a drained engine counting for neither.
+
+The groups depend on the provider, each with what it counts, the vCPU and memory it holds, and its
+own maximum when it has one:
+
+| Hatchery | Groups | Counts |
+|---|---|---|
+| Swarm | docker engine, against its maximum containers | workers, services, stopped containers |
+| OpenStack | flavor | virtual machines running a worker, virtual machines in error |
+| vSphere | flavor, or the size of the virtual machine when no configured flavor has it | virtual machines running a worker, virtual machines provisioned in advance |
+
+A virtual machine powered off holds no vCPU nor memory.
 
 The capacity is not stored: only the latest report of each hatchery is kept, and it is dropped when
 the hatchery stops reporting for two minutes.
@@ -195,7 +219,7 @@ job with its flavor requested and provisioned, its allocation, its current and p
 ### 3.3 History
 
 The history is not kept in CDS. The API, which holds both the capacities and the reports, exports per
-hatchery gauges — workers, vCPU and their maximum, the limits reached, CPU and memory allocated to and
+hatchery gauges — workers, containers, vCPU and their maximum, the limits reached, CPU and memory allocated to and
 used by its running jobs — and counts the completed jobs per verdict. They are labelled with the
 hatchery, its region and model type, never a project, workflow or job, which would both expose their
 names to whoever reads the metrics and create one series per job.
@@ -263,8 +287,10 @@ icon-only controls carry a label.
 
 An administration page, **Worker capacity**, answers "the hatchery runs 50 workers, why not more". It
 shows one card per hatchery, the ones that declined jobs first: the limit that made it decline them,
-its consumption drawn against each of its limits, how its running jobs use what was allocated to them
-with their verdicts so far, and, on demand, the list of these jobs with project, workflow, job,
+its consumption drawn against each of its limits, what that consumption is made of — per docker
+engine, its workers, services and stopped containers drawn against its maximum; per flavor, its
+virtual machines with the vCPU and memory they hold —, how its running jobs use what was allocated to
+them with their verdicts so far, and, on demand, the list of these jobs with project, workflow, job,
 flavor requested and provisioned, current and peak usage.
 
 The lines are drawn against the limit, never against the data, so that a small hatchery never looks

@@ -65,26 +65,19 @@ func TestCapacity(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestCapacityMaxWorkers(t *testing.T) {
-	tests := []struct {
-		configured, provider, expected int64
-	}{
-		{configured: 10, provider: 0, expected: 10},
-		{configured: 10, provider: 6, expected: 6},
-		{configured: 10, provider: 20, expected: 10},
-		{configured: 0, provider: 20, expected: 20},
+func TestCapacityContainers(t *testing.T) {
+	groups := []sdk.HatcheryCapacityGroup{{Name: "engine-1", Max: 4, Counts: map[string]int64{sdk.HatcheryCapacityWorker: 2, sdk.HatcheryCapacityService: 2}}}
+	h := &hatcheryWithCapacity{
+		MockInterfaceWithModels: newCapacityMock(t, 10, []string{"w1", "w2"}, nil),
+		resources:               hatchery.ResourceCapacity{Containers: 4, MaxContainers: 4, GroupedBy: sdk.HatcheryCapacityByEngine, Groups: groups},
 	}
-	for _, tt := range tests {
-		t.Run(fmt.Sprintf("%d-%d", tt.configured, tt.provider), func(t *testing.T) {
-			h := &hatcheryWithCapacity{
-				MockInterfaceWithModels: newCapacityMock(t, int(tt.configured), nil, nil),
-				resources:               hatchery.ResourceCapacity{MaxWorkers: tt.provider},
-			}
-			c, err := hatchery.Capacity(context.TODO(), h)
-			require.NoError(t, err)
-			require.Equal(t, tt.expected, c.MaxWorkers)
-		})
-	}
+	c, err := hatchery.Capacity(context.TODO(), h)
+	require.NoError(t, err)
+	// The containers never stand for the workers, see job-resource-report.md §2.
+	require.Equal(t, sdk.HatcheryCapacity{
+		Region: "region-a", ModelType: sdk.WorkerModelTypeOpenstack, Workers: 2, MaxWorkers: 10,
+		Containers: 4, MaxContainers: 4, GroupedBy: sdk.HatcheryCapacityByEngine, Groups: groups,
+	}, c)
 }
 
 func TestCapacityIncompleteWorkers(t *testing.T) {
