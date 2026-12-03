@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 	"time"
 
@@ -179,7 +180,7 @@ func TestJobResourceReport(t *testing.T) {
 
 	jobVars := map[string]string{"projectKey": proj.Key, "workflowRunID": wr.ID, "jobRunID": jobRun.ID}
 
-	// Feature off: the job report is left to maintainers, see job-resource-report.md §4.1.
+	// Feature off: the job report and the project page are left to maintainers, see job-resource-report.md §4.1.
 	setFeature := func(rule string) {
 		if f, err := featureflipping.LoadByName(ctx, gorpmapping.Mapper, db, sdk.FeatureJobResourceReport); err == nil {
 			require.NoError(t, featureflipping.Delete(db, f.ID))
@@ -191,8 +192,11 @@ func TestJobResourceReport(t *testing.T) {
 	}
 	setFeature("")
 	defer setFeature("")
+	require.Equal(t, 403, get(reader, readerPwd, api.getProjectJobResourcesHandler, map[string]string{"projectKey": proj.Key}, "", nil))
+	require.Equal(t, 200, get(admin, adminPwd, api.getProjectJobResourcesHandler, map[string]string{"projectKey": proj.Key}, "", nil))
 	require.Equal(t, 403, get(reader, readerPwd, api.getWorkflowRunJobResourcesHandler, jobVars, "", nil))
 	maintainer, maintainerPwd := assets.InsertMaintainerUser(t, db)
+	require.Equal(t, 200, get(maintainer, maintainerPwd, api.getProjectJobResourcesHandler, map[string]string{"projectKey": proj.Key}, "", nil))
 	require.Equal(t, 200, get(maintainer, maintainerPwd, api.getWorkflowRunJobResourcesHandler, jobVars, "", nil))
 	setFeature("return true")
 	t.Run("the host is only shown to who can see hatcheries", func(t *testing.T) {
@@ -258,7 +262,7 @@ func TestJobResourceReport(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, sdk.V2JobResourceEndReasonOOMKilled, report.EndReason)
 
-	// Second job: well sized.
+	// Second job: well sized, so not listed.
 	lint := jobRun
 	lint.ID = ""
 	lint.JobID = "lint"
@@ -272,9 +276,129 @@ func TestJobResourceReport(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, sdk.V2JobResourceVerdictFits, report.Verdict)
 
+	// Third job: no CPU limit, on the hatchery default size.
+	unlimited := jobRun
+	unlimited.ID = ""
+	unlimited.JobID = "unlimited"
+	unlimited.Job = sdk.V2Job{RunsOn: sdk.V2JobRunsOn{Model: "library/alpine"}}
+	require.NoError(t, workflow_v2.InsertRunJob(ctx, db, &unlimited))
+	require.NoError(t, workflow_v2.UpsertJobResourceHatchery(ctx, db, unlimited, sdk.V2JobResourceHatcheryReport{Allocation: &sdk.V2JobResourceAllocation{Memory: gib, Default: true}}))
+	require.NoError(t, workflow_v2.UpsertJobResourceUsage(ctx, db, unlimited, sdk.V2JobResourceUsage{CPUAvg: 4, CPUP95: 4, CPUMax: 4, MemoryPeak: gib / 2}))
+	_, _, err = workflow_v2.FinalizeJobResourceReports(ctx, db.DbMap, jobResourceFinalizeGrace, 100, api.jobResourceThresholds())
+	require.NoError(t, err)
+
+	t.Run("aggregations per project", func(t *testing.T) {
+		var res sdk.V2JobResourceProjectReport
+		require.Equal(t, 200, get(reader, readerPwd, api.getProjectJobResourcesHandler, map[string]string{"projectKey": proj.Key}, "", &res))
+		require.Equal(t, int64(3), res.Summary.Runs)
+		require.Equal(t, int64(1), res.Summary.OOMKills)
+		require.Greater(t, res.Summary.MemorySecondsUnused, res.Jobs[0].MemorySecondsUnused-1, "the summary covers the hidden job too")
+		require.Greater(t, res.Jobs[0].MemorySecondsUnused, 0.0)
+		require.Equal(t, map[string]int64{"oom": 1, "fits": 2}, res.Summary.Verdicts)
+		require.Equal(t, int64(2), res.Hidden)
+		// The third job's CPU is used but not reserved.
+		require.Greater(t, res.Summary.CoreSecondsUsed, res.Summary.CoreSecondsUsedReserved)
+		require.LessOrEqual(t, res.Summary.CoreSecondsUsedReserved, res.Summary.CoreSecondsAllocated)
+		require.Len(t, res.Jobs, 1)
+		require.Equal(t, "build", res.Jobs[0].JobID)
+		require.Equal(t, "medium", res.Jobs[0].Flavor)
+		require.Equal(t, int64(1), res.Jobs[0].Runs)
+		require.Equal(t, int64(1), res.Jobs[0].OOMKills)
+		require.Equal(t, map[string]int64{"oom": 1}, res.Jobs[0].Verdicts)
+		// 8 vCPU reserved, 1 used on average.
+		require.InDelta(t, 7*res.Jobs[0].BuildingSeconds, res.Jobs[0].CoreSecondsUnused, 1)
+		// The second job leaves 1 of its 4 vCPU unused, the third reserved none.
+		require.InEpsilon(t, 7*600+600, res.Summary.CoreSecondsUnused, 0.01)
+		// Ended 10 minutes after it started, every run of the fixture.
+		require.InDelta(t, 600, res.Jobs[0].BuildingSeconds, 1)
+		require.InDelta(t, 1800, res.Summary.BuildingSeconds, 3)
+		// What the job asked for next to the most it used.
+		require.Equal(t, 8.0, *res.Jobs[0].VCPU)
+		require.Equal(t, 30*gib, *res.Jobs[0].Memory)
+		require.Equal(t, 2.0, *res.Jobs[0].CPUP95Max)
+		require.Equal(t, 3*gib, *res.Jobs[0].MemoryPeakMax)
+		require.False(t, res.Jobs[0].DefaultSize)
+		// Only the third job runs on the hatchery default size, with memory and no CPU reserved.
+		require.Zero(t, res.Summary.CoreSecondsAllocatedDefault)
+		require.Greater(t, res.Summary.MemorySecondsAllocatedDefault, 0.0)
+		require.Less(t, res.Summary.MemorySecondsAllocatedDefault, res.Summary.MemorySecondsAllocated)
+
+		res = sdk.V2JobResourceProjectReport{}
+		require.Equal(t, 200, get(reader, readerPwd, api.getProjectJobResourcesHandler, map[string]string{"projectKey": proj.Key}, "?all=true", &res))
+		require.Len(t, res.Jobs, 3)
+		require.Zero(t, res.Hidden)
+
+		res = sdk.V2JobResourceProjectReport{}
+		require.Equal(t, 200, get(reader, readerPwd, api.getProjectJobResourcesHandler, map[string]string{"projectKey": proj.Key}, "?flavor=other", &res))
+		require.Empty(t, res.Jobs)
+		require.Zero(t, res.Summary.Runs)
+
+		// A workflow is named by its path: the same name can exist in another repository.
+		res = sdk.V2JobResourceProjectReport{}
+		path := url.QueryEscape(vcsServer.Name + "/" + repo.Name + "/" + wr.WorkflowName)
+		require.Equal(t, 200, get(reader, readerPwd, api.getProjectJobResourcesHandler, map[string]string{"projectKey": proj.Key}, "?workflow="+path, &res))
+		require.Equal(t, int64(3), res.Summary.Runs)
+		res = sdk.V2JobResourceProjectReport{}
+		require.Equal(t, 200, get(reader, readerPwd, api.getProjectJobResourcesHandler, map[string]string{"projectKey": proj.Key}, "?workflow="+url.QueryEscape(wr.WorkflowName), &res))
+		require.Zero(t, res.Summary.Runs)
+
+		since := time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
+		until := time.Now().Add(-30 * time.Minute).UTC().Format(time.RFC3339)
+		res = sdk.V2JobResourceProjectReport{}
+		require.Equal(t, 200, get(reader, readerPwd, api.getProjectJobResourcesHandler, map[string]string{"projectKey": proj.Key}, "?since="+since+"&until="+until, &res))
+		require.Empty(t, res.Jobs)
+
+		require.Equal(t, 400, get(reader, readerPwd, api.getProjectJobResourcesHandler, map[string]string{"projectKey": proj.Key}, "?since=yesterday", nil))
+
+		limited, err := workflow_v2.ReportJobResources(ctx, db, workflow_v2.JobResourceAggregateFilters{
+			ProjectKey: proj.Key, Since: time.Now().Add(-24 * time.Hour), Until: time.Now(), Limit: 1, All: true,
+		})
+		require.NoError(t, err)
+		require.Len(t, limited.Jobs, 1)
+		require.Equal(t, int64(2), limited.Truncated)
+	})
+
+	t.Run("rankings across projects are restricted", func(t *testing.T) {
+		require.Equal(t, 403, get(reader, readerPwd, api.getJobResourcesRankingHandler, nil, "", nil))
+		var ranking sdk.V2JobResourceProjectReport
+		require.Equal(t, 200, get(admin, adminPwd, api.getJobResourcesRankingHandler, nil, "?limit=10", &ranking))
+		// Every job is ranked, well sized or not: the default size can waste too.
+		require.Len(t, ranking.Jobs, 3)
+		require.Zero(t, ranking.Truncated)
+		require.Equal(t, proj.Key, ranking.Jobs[0].ProjectKey)
+		require.Equal(t, "build", ranking.Jobs[0].JobID)
+		require.Equal(t, int64(3), ranking.Summary.Runs)
+		require.Equal(t, int64(1), ranking.Summary.OOMKills)
+		require.Equal(t, map[string]int64{"oom": 1, "fits": 2}, ranking.Summary.Verdicts)
+		ranking = sdk.V2JobResourceProjectReport{}
+		require.Equal(t, 200, get(admin, adminPwd, api.getJobResourcesRankingHandler, nil, "?limit=1&waste=memory", &ranking))
+		require.Len(t, ranking.Jobs, 1)
+		require.Equal(t, int64(2), ranking.Truncated)
+		require.Equal(t, "build", ranking.Jobs[0].JobID)
+		require.Greater(t, ranking.Jobs[0].MemorySecondsUnused, 0.0)
+		require.Equal(t, int64(3), ranking.Summary.Runs, "the totals cover every job of the period")
+	})
+
+	t.Run("the jobs of a run marked to delete are left out", func(t *testing.T) {
+		_, err := db.Exec("UPDATE v2_workflow_run SET to_delete = true WHERE id = $1", wr.ID)
+		require.NoError(t, err)
+
+		var res sdk.V2JobResourceProjectReport
+		require.Equal(t, 200, get(reader, readerPwd, api.getProjectJobResourcesHandler, map[string]string{"projectKey": proj.Key}, "?all=true", &res))
+		require.Empty(t, res.Jobs)
+		require.Zero(t, res.Summary.Runs)
+		require.NoError(t, api.Cache.DeleteAll("job_resource:*"))
+		var ranking sdk.V2JobResourceProjectReport
+		require.Equal(t, 200, get(admin, adminPwd, api.getJobResourcesRankingHandler, nil, "", &ranking))
+		require.Empty(t, ranking.Jobs)
+		require.Zero(t, ranking.Summary.Runs)
+	})
+
 	t.Run("the feature can be enabled project by project", func(t *testing.T) {
 		setFeature(`return project_key == "OTHER"`)
 		require.Equal(t, 403, get(reader, readerPwd, api.getWorkflowRunJobResourcesHandler, jobVars, "", nil))
 		require.Equal(t, 200, get(admin, adminPwd, api.getWorkflowRunJobResourcesHandler, jobVars, "", nil))
+		require.Equal(t, 403, get(reader, readerPwd, api.getProjectJobResourcesHandler, map[string]string{"projectKey": proj.Key}, "", nil))
+		require.Equal(t, 200, get(admin, adminPwd, api.getProjectJobResourcesHandler, map[string]string{"projectKey": proj.Key}, "", nil))
 	})
 }

@@ -56,6 +56,17 @@
     }
   }
 
+  .separator {
+    width: 24px;
+    height: 1px;
+    margin: 8px auto;
+    background-color: #d9d9d9;
+
+    :host-context(.night) & {
+      background-color: #434343;
+    }
+  }
+
   [nz-icon] {
     font-size: 22px;
   }

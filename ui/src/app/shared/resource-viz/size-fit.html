@@ -1,0 +1,17 @@
+<span class="figures" aria-hidden="true">
+  @if (hasUsed) {
+    <span class="used">{{usedText}}</span>
+  } @else {
+    <span class="missing" nz-tooltip [nzTooltipTitle]="texts.usedMissing">–</span>
+  }
+  <span class="of">/</span>
+  @if (hasRequested) {
+    <span>{{requestedText}}</span>
+  } @else {
+    <span class="missing" nz-tooltip [nzTooltipTitle]="texts.requestedMissing">–</span>
+  }
+</span>
+<span class="cds-sr-only">{{description}}</span>
+@if (hasUsed && hasRequested) {
+  <span class="track" aria-hidden="true"><span class="fill" [style.width.%]="percent"></span></span>
+}

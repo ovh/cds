@@ -1,12 +1,13 @@
-import { ChangeDetectionStrategy, Component, HostBinding, Input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, HostBinding, Input, TemplateRef } from '@angular/core';
 
 @Component({
     standalone: false,
     selector: 'app-info-tip',
     template: `
-      <span class="info" tabindex="0" role="img" [attr.aria-label]="text" nz-tooltip [nzTooltipTitle]="text"
+      <span class="info" tabindex="0" role="img" [attr.aria-label]="text" nz-tooltip [nzTooltipTitle]="content ?? text"
         [nzTooltipTrigger]="null" [nzTooltipVisible]="visible" (mouseenter)="visible = true" (mouseleave)="visible = false"
-        (focus)="visible = true" (blur)="visible = false" (keydown.escape)="visible = false">
+        (focus)="visible = true" (blur)="visible = false" (keydown.escape)="visible = false"
+        (click)="$event.stopPropagation()" (keydown.enter)="$event.stopPropagation()" (keydown.space)="stop($event)">
         <span nz-icon nzType="info-circle" nzTheme="outline" aria-hidden="true"></span>
       </span>
     `,
@@ -22,7 +23,15 @@ import { ChangeDetectionStrategy, Component, HostBinding, Input } from '@angular
 })
 export class InfoTipComponent {
     @Input() text: string;
+    /** Laid out content of the tooltip; `text` stays what screen readers are told. */
+    @Input() content: TemplateRef<void>;
     /** On a surface that is dark whatever the theme, as the job panel. */
     @HostBinding('class.dark') @Input() dark = false;
     visible = false;
+
+    /** Inside a sortable header, a tip must not sort the column. */
+    stop(event: Event): void {
+        event.stopPropagation();
+        event.preventDefault();
+    }
 }

@@ -1,0 +1,8 @@
+@if (flavor) {
+  <span>{{flavor}}</span>
+} @else {
+  <span class="container" nz-tooltip nzTooltipTitle="Containers have no flavor: their size is in the CPU and memory columns">container<span class="cds-sr-only">, no flavor: its size is in the CPU and memory columns</span></span>
+}
+@if (defaultSize) {
+  <app-default-size-tag [aggregated]="true"></app-default-size-tag>
+}

@@ -41,6 +41,7 @@ import { ProjectV2RepositoryAnalysesComponent } from '../projectv2/explore/repos
 import { ProjectV2RepositorySettingsComponent } from '../projectv2/explore/repository/repository-settings.component';
 import { ProjectV2RepositoryAddComponent } from '../projectv2/explore/repository-add/repository-add.component';
 import { ProjectV2RunComponent } from '../projectv2/run/run.component';
+import { ProjectV2ResourcesComponent } from '../projectv2/resources/resources.component';
 import { ProjectV2RunListComponent } from '../projectv2/run-list/run-list.component';
 import { ProjectV2RunListSidebarComponent } from '../projectv2/run-list/run-list-sidebar.component';
 import { ProjectV2RunStartComponent } from '../projectv2/run-start/run-start.component';
@@ -92,6 +93,7 @@ import { TimelineModule } from '../../../../libs/timeline/src/public-api';
         ProjectV2RepositoryAnalysesComponent,
         ProjectV2RepositorySettingsComponent,
         ProjectV2RepositoryAddComponent,
+        ProjectV2ResourcesComponent,
         ProjectV2RunComponent,
         ProjectV2RunListComponent,
         ProjectV2RunListSidebarComponent,

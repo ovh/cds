@@ -500,6 +500,7 @@ func (api *API) InitRouter() {
 	r.Handle("/v2/project/{projectKey}/concurrency/{concurrencyName}/runs", Scope(sdk.AuthConsumerScopeProject), r.GETv2(api.getProjectConcurrencyRunsHandler))
 	r.Handle("/v2/project/{projectKey}/distantrepository", Scope(sdk.AuthConsumerScopeProject), r.GETv2(api.getProjectDistantRepositoryAllHandler))
 
+	r.Handle("/v2/project/{projectKey}/resources", Scope(sdk.AuthConsumerScopeProject), r.GETv2(api.getProjectJobResourcesHandler))
 	r.Handle("/v2/project/{projectKey}/hook", Scope(sdk.AuthConsumerScopeProject), r.GETv2(api.getProjectHooksHandler), r.POSTv2(api.postProjectHookHandler))
 	r.Handle("/v2/project/{projectKey}/hook/{uuid}", Scope(sdk.AuthConsumerScopeProject), r.GETv2(api.getProjectHookHandler), r.DELETEv2(api.deleteProjectHookHandler))
 
@@ -596,6 +597,7 @@ func (api *API) InitRouter() {
 
 	r.Handle("/v2/queue/{regionName}", Scope(sdk.AuthConsumerScopeRunExecution), r.GETv2(api.getJobsQueuedRegionalizedHandler))
 	r.Handle("/v2/queue", Scope(sdk.AuthConsumerScopeRunExecution), r.GETv2(api.getJobsQueuedHandler))
+	r.Handle("/v2/resources", Scope(sdk.AuthConsumerScopeAdmin), r.GETv2(api.getJobResourcesRankingHandler))
 
 	r.Handle("/v2/worker", Scope(sdk.AuthConsumerScopeHatchery), r.GETv2(api.getWorkersV2Handler))
 	r.Handle("/v2/worker/{workerName}", ScopeNone(), r.GETv2(api.getWorkerV2Handler))

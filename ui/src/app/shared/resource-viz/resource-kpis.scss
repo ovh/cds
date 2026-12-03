@@ -1,0 +1,71 @@
+@use 'resource-viz' as viz;
+
+@include viz.host-tokens;
+@include viz.readable-secondary-texts;
+
+:host {
+  display: block;
+  color: var(--viz-text);
+}
+
+.kpis {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(240px, 2fr)) repeat(2, minmax(120px, 1fr));
+  gap: 16px;
+  margin-bottom: 16px;
+
+  @media (max-width: 1180px) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .kpi {
+    height: 100%;
+  }
+
+  .kpi-caption {
+    color: var(--viz-text-secondary);
+    font-size: 12px;
+  }
+
+  .breakdown {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 8px 0 0 0;
+    font-size: 12px;
+
+    > div {
+      display: flex;
+      flex-direction: row;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    dt {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      color: var(--viz-text-secondary);
+    }
+
+    dd {
+      margin: 0;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .part dt {
+      padding-left: 12px;
+    }
+
+    .secondary {
+      margin-top: 4px;
+      padding-top: 4px;
+      border-top: 1px solid var(--viz-border);
+    }
+  }
+
+  .warn ::ng-deep .ant-statistic-content {
+    color: var(--viz-alert-text);
+  }
+}

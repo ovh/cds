@@ -2,6 +2,7 @@ package workflow_v2
 
 import (
 	"context"
+	"math"
 	"time"
 
 	"github.com/go-gorp/gorp"
@@ -158,4 +159,182 @@ func FinalizeJobResourceReports(ctx context.Context, db *gorp.DbMap, grace time.
 		}
 	}
 	return firsts, len(rows), sdk.WithStack(tx.Commit())
+}
+
+type JobResourceAggregateFilters struct {
+	ProjectKey string
+	// Workflow is the path vcs_server/repository/workflow_name: names repeat across repositories.
+	Workflow string
+	Flavor   string
+	Since    time.Time
+	Until    time.Time
+	Limit    int
+	// All also keeps the pairs with no oversized, undersized or oom run.
+	All          bool
+	SortByMemory bool
+	// WithoutMemoryRatio skips the p95, which makes the database sort every report of the period.
+	WithoutMemoryRatio bool
+}
+
+const jobResourceAggregateWhere = `FROM v2_job_resource_report r
+		WHERE finalized AND ended >= :since AND ended < :until AND ` + jobResourceRunNotDeleted + `
+		AND (:project_key = '' OR project_key = :project_key)
+		AND (:workflow = '' OR vcs_server || '/' || repository || '/' || workflow_name = :workflow)
+		AND (:flavor = '' OR flavor = :flavor)`
+
+// Reports of a job run on the hatchery default size, see job-resource-report.md §3.1.
+const jobResourceDefaultSize = `COALESCE((allocation->>'default')::BOOLEAN, FALSE)`
+
+// A run whose CPU could not be measured leaves nothing unused, see job-resource-report.md §3.1.
+const jobResourceCoreSecondsUnused = `COALESCE(SUM(GREATEST(core_seconds_allocated - core_seconds_used, 0)) FILTER (WHERE (usage->>'cpu_max')::DOUBLE PRECISION > 0), 0)`
+
+// jobResourceAggregateColumns are shared by the aggregation per job and the totals of a period.
+func jobResourceAggregateColumns(withMemoryRatio bool) string {
+	memoryRatio := `NULL::DOUBLE PRECISION`
+	if withMemoryRatio {
+		memoryRatio = `percentile_cont(0.95) WITHIN GROUP (ORDER BY memory_ratio)`
+	}
+	return `COUNT(*) AS runs,
+		SUM(core_seconds_allocated) AS core_seconds_allocated,
+		SUM(core_seconds_used) AS core_seconds_used,
+		COALESCE(SUM(core_seconds_used) FILTER (WHERE core_seconds_allocated > 0), 0) AS core_seconds_used_reserved,
+		` + jobResourceCoreSecondsUnused + ` AS core_seconds_unused,
+		SUM(memory_seconds_allocated) AS memory_seconds_allocated,
+		SUM(memory_seconds_unused) AS memory_seconds_unused,
+		COALESCE(SUM(EXTRACT(EPOCH FROM ended - started)) FILTER (WHERE ended > started), 0) AS building_seconds,
+		COALESCE(SUM(core_seconds_allocated) FILTER (WHERE ` + jobResourceDefaultSize + `), 0) AS core_seconds_allocated_default,
+		COALESCE(SUM(memory_seconds_allocated) FILTER (WHERE ` + jobResourceDefaultSize + `), 0) AS memory_seconds_allocated_default,
+		MAX((allocation->>'vcpu')::DOUBLE PRECISION) AS vcpu,
+		MAX(COALESCE(NULLIF((allocation->>'memory')::BIGINT, 0), (usage->>'memory_limit')::BIGINT)) AS memory,
+		MAX((usage->>'cpu_p95')::DOUBLE PRECISION) FILTER (WHERE (usage->>'cpu_max')::DOUBLE PRECISION > 0) AS cpu_p95_max,
+		MAX((usage->>'memory_peak')::BIGINT) FILTER (WHERE (usage->>'memory_peak')::BIGINT > 0) AS memory_peak_max,
+		BOOL_OR(` + jobResourceDefaultSize + `) AS default_size,
+		` + memoryRatio + ` AS memory_ratio_p95,
+		` + jobResourceVerdictCounts
+}
+
+const jobResourceVerdictCounts = `SUM(oom_kills) AS oom_kills,
+		COUNT(*) FILTER (WHERE verdict = :oom) AS verdict_oom,
+		COUNT(*) FILTER (WHERE verdict = :undersized) AS verdict_undersized,
+		COUNT(*) FILTER (WHERE verdict = :oversized) AS verdict_oversized,
+		COUNT(*) FILTER (WHERE verdict = :fits) AS verdict_fits,
+		COUNT(*) FILTER (WHERE verdict = :unknown) AS verdict_unknown`
+
+func (f JobResourceAggregateFilters) args() map[string]interface{} {
+	return map[string]interface{}{
+		"oom":         string(sdk.V2JobResourceVerdictOOM),
+		"undersized":  string(sdk.V2JobResourceVerdictUndersized),
+		"oversized":   string(sdk.V2JobResourceVerdictOversized),
+		"fits":        string(sdk.V2JobResourceVerdictFits),
+		"unknown":     string(sdk.V2JobResourceVerdictUnknown),
+		"since":       f.Since,
+		"until":       f.Until,
+		"project_key": f.ProjectKey,
+		"workflow":    f.Workflow,
+		"flavor":      f.Flavor,
+		"limit":       f.Limit,
+	}
+}
+
+type jobResourceVerdictColumns struct {
+	VerdictOOM        int64 `db:"verdict_oom"`
+	VerdictUndersized int64 `db:"verdict_undersized"`
+	VerdictOversized  int64 `db:"verdict_oversized"`
+	VerdictFits       int64 `db:"verdict_fits"`
+	VerdictUnknown    int64 `db:"verdict_unknown"`
+}
+
+func (c jobResourceVerdictColumns) verdicts() map[string]int64 {
+	res := map[string]int64{}
+	for v, n := range map[sdk.V2JobResourceVerdict]int64{
+		sdk.V2JobResourceVerdictOOM:        c.VerdictOOM,
+		sdk.V2JobResourceVerdictUndersized: c.VerdictUndersized,
+		sdk.V2JobResourceVerdictOversized:  c.VerdictOversized,
+		sdk.V2JobResourceVerdictFits:       c.VerdictFits,
+		sdk.V2JobResourceVerdictUnknown:    c.VerdictUnknown,
+	} {
+		if n > 0 {
+			res[string(v)] = n
+		}
+	}
+	return res
+}
+
+type dbJobResourceAggregate struct {
+	sdk.V2JobResourceAggregate
+	jobResourceVerdictColumns
+	// Pairs counts the job and flavor pairs of the period, before the limit.
+	Pairs int64 `db:"pairs"`
+}
+
+// AggregateJobResourceReports returns the job and flavor pairs wasting the most, and how many pairs the period holds.
+func AggregateJobResourceReports(ctx context.Context, db gorp.SqlExecutor, f JobResourceAggregateFilters) ([]sdk.V2JobResourceAggregate, int64, error) {
+	order := jobResourceCoreSecondsUnused
+	if f.SortByMemory {
+		order = `SUM(memory_seconds_unused)`
+	}
+	var rows []dbJobResourceAggregate
+	if _, err := db.Select(&rows, `SELECT project_key, vcs_server, repository, workflow_name, job_id, flavor,
+		`+jobResourceAggregateColumns(!f.WithoutMemoryRatio)+`,
+		COUNT(*) OVER () AS pairs
+		`+jobResourceAggregateWhere+`
+		GROUP BY project_key, vcs_server, repository, workflow_name, job_id, flavor
+		ORDER BY `+order+` DESC, project_key, workflow_name, job_id, flavor
+		LIMIT :limit`, f.args()); err != nil {
+		return nil, 0, sdk.WithStack(err)
+	}
+	res := make([]sdk.V2JobResourceAggregate, 0, len(rows))
+	var pairs int64
+	for _, row := range rows {
+		a := row.V2JobResourceAggregate
+		a.Verdicts = row.verdicts()
+		res = append(res, a)
+		pairs = row.Pairs
+	}
+	return res, pairs, nil
+}
+
+// SumJobResourceReports gives the totals of the period, without a percentile to compute.
+func SumJobResourceReports(ctx context.Context, db gorp.SqlExecutor, f JobResourceAggregateFilters) (sdk.V2JobResourceSummary, error) {
+	res := sdk.V2JobResourceSummary{Verdicts: map[string]int64{}}
+	var rows []dbJobResourceAggregate
+	if _, err := db.Select(&rows, `SELECT `+jobResourceAggregateColumns(false)+`
+		`+jobResourceAggregateWhere+`
+		HAVING COUNT(*) > 0`, f.args()); err != nil {
+		return res, sdk.WithStack(err)
+	}
+	for _, row := range rows {
+		a := row.V2JobResourceAggregate
+		a.Verdicts = row.verdicts()
+		res.Add(a)
+	}
+	return res, nil
+}
+
+// ReportJobResources sums the pairs in Go, cheaper than a second read of the period.
+func ReportJobResources(ctx context.Context, db gorp.SqlExecutor, f JobResourceAggregateFilters) (sdk.V2JobResourceProjectReport, error) {
+	all := f
+	all.Limit = math.MaxInt32
+	pairs, _, err := AggregateJobResourceReports(ctx, db, all)
+	if err != nil {
+		return sdk.V2JobResourceProjectReport{}, err
+	}
+
+	res := sdk.V2JobResourceProjectReport{
+		Summary: sdk.V2JobResourceSummary{Verdicts: map[string]int64{}},
+		Jobs:    []sdk.V2JobResourceAggregate{},
+	}
+	for _, p := range pairs {
+		res.Summary.Add(p)
+		if !f.All && p.Verdicts[string(sdk.V2JobResourceVerdictOversized)]+p.Verdicts[string(sdk.V2JobResourceVerdictUndersized)]+p.Verdicts[string(sdk.V2JobResourceVerdictOOM)] == 0 {
+			res.Hidden++
+			continue
+		}
+		if len(res.Jobs) < f.Limit {
+			res.Jobs = append(res.Jobs, p)
+		} else {
+			res.Truncated++
+		}
+	}
+	return res, nil
 }

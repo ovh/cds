@@ -149,6 +149,7 @@ import {
     CopyOutline,
     CrownOutline,
     DashboardOutline,
+    BarChartOutline,
     ContainerOutline,
     DownloadOutline,
     LogoutOutline,
@@ -278,7 +279,14 @@ import { ListToolbarComponent } from './list-toolbar/list-toolbar.component';
 import { ResourceVerdictComponent } from './resource-verdict/resource-verdict.component';
 import { CapacityMeterComponent } from './resource-viz/capacity-meter.component';
 import { DefaultSizeTagComponent } from './resource-viz/default-size-tag.component';
+import { ResourceFlavorComponent } from './resource-viz/flavor.component';
+import { ResourceKpisComponent } from './resource-viz/resource-kpis.component';
+import { SizeFitComponent } from './resource-viz/size-fit.component';
 import { InfoTipComponent } from './info-tip/info-tip.component';
+import { VerdictBarComponent } from './resource-viz/verdict-bar.component';
+import { WasteBarsComponent } from './resource-viz/waste-bars.component';
+import { NzStatisticModule } from 'ng-zorro-antd/statistic';
+import { NzSegmentedModule } from 'ng-zorro-antd/segmented';
 
 const ngZorroConfig: NzConfig = {
     notification: {
@@ -319,6 +327,7 @@ const icons: IconDefinition[] = [
     CopyOutline,
     CrownOutline,
     DashboardOutline,
+    BarChartOutline,
     ContainerOutline,
     DownloadOutline,
     LogoutOutline,
@@ -436,10 +445,12 @@ const icons: IconDefinition[] = [
         NzProgressModule,
         NzRadioModule,
         NzResultModule,
+        NzSegmentedModule,
         NzSelectModule,
         NzSpaceModule,
         NzSpinModule,
         NzSplitterModule,
+        NzStatisticModule,
         NzStepsModule,
         NzSwitchModule,
         NzTableModule,
@@ -508,7 +519,12 @@ const icons: IconDefinition[] = [
         ResourceVerdictComponent,
         CapacityMeterComponent,
         DefaultSizeTagComponent,
+        ResourceFlavorComponent,
+        ResourceKpisComponent,
+        SizeFitComponent,
         InfoTipComponent,
+        VerdictBarComponent,
+        WasteBarsComponent,
         SafeHtmlPipe,
         ScrollviewComponent,
         SearchableComponent,
@@ -650,10 +666,12 @@ const icons: IconDefinition[] = [
         NzProgressModule,
         NzRadioModule,
         NzResultModule,
+        NzSegmentedModule,
         NzSelectModule,
         NzSpaceModule,
         NzSpinModule,
         NzSplitterModule,
+        NzStatisticModule,
         NzStepsModule,
         NzSwitchModule,
         NzTableModule,
@@ -680,7 +698,12 @@ const icons: IconDefinition[] = [
         ResourceVerdictComponent,
         CapacityMeterComponent,
         DefaultSizeTagComponent,
+        ResourceFlavorComponent,
+        ResourceKpisComponent,
+        SizeFitComponent,
         InfoTipComponent,
+        VerdictBarComponent,
+        WasteBarsComponent,
         SafeHtmlPipe,
         ScrollviewComponent,
         SearchableComponent,

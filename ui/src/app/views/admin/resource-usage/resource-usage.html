@@ -1,0 +1,106 @@
+<div class="wrapper">
+  <app-breadcrumb [path]="path"></app-breadcrumb>
+  <app-scrollview class="scrollview">
+    <div class="content">
+      <header class="toolbar">
+        <h2 class="heading">Resource usage across projects
+          <app-info-tip text="What the finished jobs of every project reserved and used over the period"></app-info-tip></h2>
+        <div class="controls">
+          <nz-segmented [nzOptions]="periodOptions" [ngModel]="period" (ngModelChange)="changePeriod($event)"
+            [attr.aria-label]="'Period'"></nz-segmented>
+          <button nz-button type="button" [nzLoading]="loading" (click)="load()" title="Refresh the resource usage"
+            aria-label="Refresh the resource usage"><span nz-icon nzType="reload" aria-hidden="true"></span></button>
+        </div>
+      </header>
+
+      @if (error) {
+        <nz-alert nzType="warning" [nzMessage]="error" nzShowIcon></nz-alert>
+      } @else {
+        <nz-spin [nzSpinning]="loading" nzTip="Reading the resources…">
+          @if (summary.runs > 0) {
+            <app-resource-kpis [totals]="summary"></app-resource-kpis>
+          }
+
+          <nz-card nzSize="small" [nzTitle]="rankingTitle" [nzExtra]="rankingExtra">
+            <ng-template #rankingTitle><h3 class="card-title" id="resource-usage-ranking">Jobs wasting the most
+              <app-info-tip [text]="rankingTip" [content]="rankingTipContent"></app-info-tip></h3></ng-template>
+            <ng-template #rankingTipContent>
+              <dl class="tip">
+                <div><dt>Listed</dt><dd>{{rankingTexts.listed}}</dd></div>
+                <div><dt>A row</dt><dd>{{rankingTexts.row}}</dd></div>
+                <div><dt>Links</dt><dd>{{rankingTexts.link}}</dd></div>
+              </dl>
+            </ng-template>
+            <ng-template #rankingExtra>
+              <nz-segmented class="waste-choice" nzSize="small" [nzOptions]="wasteOptions" [ngModel]="waste"
+                (ngModelChange)="changeWaste($event)" [attr.aria-label]="'Wasted resource'"></nz-segmented>
+            </ng-template>
+
+            <div class="table-wrapper" role="region" aria-labelledby="resource-usage-ranking" tabindex="0">
+              <nz-table #table [nzData]="rows" nzSize="small" [nzPageSize]="pageSize" nzHideOnSinglePage
+                [nzNoResult]="empty" [nzFooter]="truncated > 0 ? more : null">
+                <thead>
+                  <tr>
+                    <th scope="col" class="number">Rank</th>
+                    <th scope="col">Project</th>
+                    <th scope="col">Workflow</th>
+                    <th scope="col">Job</th>
+                    <th scope="col">Flavor</th>
+                    <th scope="col" class="number">Runs</th>
+                    <th scope="col" class="waste-col">
+                      {{rowsWaste === 'memory' ? 'Memory never reached' : 'CPU not used'}} <span class="unit">{{texts.unit}}</span>
+                    </th>
+                    <th scope="col" class="number">CPU <span class="unit">used p95 / requested</span></th>
+                    <th scope="col" class="number">Memory <span class="unit">used peak / requested</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (row of table.data; track row.key) {
+                    <tr>
+                      <td class="number">{{row.rank}}</td>
+                      <td>{{row.aggregate.project_key}}</td>
+                      <td>
+                        <app-workflow-name [name]="row.aggregate.workflow_name"
+                          [scope]="row.aggregate.vcs_server + '/' + row.aggregate.repository"
+                          [link]="['/project', row.aggregate.project_key, 'resources']" [linkQueryParams]="row.queryParams"
+                          [linkTitle]="'Resources of the workflow ' + row.aggregate.workflow_name + ' in the project ' + row.aggregate.project_key"></app-workflow-name>
+                      </td>
+                      <td class="job">{{row.aggregate.job_id}}</td>
+                      <td>
+                        <app-resource-flavor [flavor]="row.aggregate.flavor" [defaultSize]="row.aggregate.default_size"></app-resource-flavor>
+                      </td>
+                      <td class="number">{{row.aggregate.runs}}</td>
+                      <td class="waste-col">
+                        <div class="waste">
+                          <span class="track" aria-hidden="true"><span class="fill" [style.width.%]="row.width"></span></span>
+                          <span class="figure"><strong>{{texts.figure(row.wasted)}}</strong> <span class="unit">{{texts.unit}}</span></span>
+                        </div>
+                        <div class="of">of {{texts.figure(row.reserved)}} reserved</div>
+                      </td>
+                      <td class="number">
+                        <app-resource-size-fit kind="cpu" [used]="row.aggregate.cpu_p95_max" [requested]="row.aggregate.vcpu"></app-resource-size-fit>
+                      </td>
+                      <td class="number">
+                        <app-resource-size-fit kind="memory" [used]="row.aggregate.memory_peak_max" [requested]="row.aggregate.memory"></app-resource-size-fit>
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </nz-table>
+            </div>
+          </nz-card>
+        </nz-spin>
+      }
+    </div>
+  </app-scrollview>
+</div>
+
+<ng-template #more>
+  <div class="more">The ranking stops at the {{limit}} jobs wasting the most: {{truncated}} more job and flavor
+    pair{{truncated === 1 ? '' : 's'}} ran over the period.</div>
+</ng-template>
+
+<ng-template #empty>
+  <nz-empty nzNotFoundImage="simple" [nzNotFoundContent]="!loaded ? 'Reading the ranking…' :
+    (rowsWaste === 'memory' ? 'No finished job left reserved memory unreached over this period' : 'No finished job left reserved CPU unused over this period')"></nz-empty>
+</ng-template>

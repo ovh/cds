@@ -18,7 +18,15 @@ export class DefaultSizeTagComponent {
     /** On a surface that is dark whatever the theme, as the job panel. */
     @HostBinding('class.dark') @Input() dark = false;
 
+    /** On a set of runs, as the aggregations of job-resource-report.md §3.1. */
+    @Input() aggregated = false;
+
     readonly descriptionId = `default-size-tag-${DefaultSizeTagComponent.nextID++}`;
-    readonly description = 'Neither the job nor its worker model asked for a size: the hatchery picked its default one.';
     visible = false;
+
+    get description(): string {
+        return this.aggregated ?
+            'Some runs got the hatchery default size: neither the job nor its worker model asked for one.' :
+            'Neither the job nor its worker model asked for a size: the hatchery picked its default one.';
+    }
 }

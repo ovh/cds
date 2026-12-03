@@ -1,0 +1,50 @@
+@use 'resource-viz' as viz;
+
+@include viz.host-tokens;
+
+:host {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  min-width: 112px;
+  color: var(--viz-text);
+}
+
+.figures {
+  display: flex;
+  flex-direction: row;
+  justify-content: flex-end;
+  gap: 4px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+
+  .used {
+    font-weight: 500;
+  }
+
+  .of,
+  .missing {
+    color: var(--viz-text-secondary);
+  }
+
+  .missing {
+    cursor: help;
+  }
+}
+
+// Same marks as the waste bars: the used fill over the reserved track, whose edge holds 3:1.
+.track {
+  display: block;
+  height: 6px;
+  border-radius: 3px;
+  background-color: var(--viz-unused);
+  box-shadow: inset 0 0 0 1px var(--viz-unused-edge);
+  overflow: hidden;
+
+  .fill {
+    display: block;
+    height: 100%;
+    background-color: var(--viz-used);
+  }
+}

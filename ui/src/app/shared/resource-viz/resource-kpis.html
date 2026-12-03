@@ -1,0 +1,53 @@
+<div class="kpis">
+  <nz-card nzSize="small" class="kpi">
+    <nz-statistic nzTitle="CPU used" [nzValue]="format.coreHours(totals.used)" nzSuffix="core-h"></nz-statistic>
+    @if (format.hasWaste(totals.usedUnreserved)) {
+      <div class="kpi-caption">{{format.coreHours(totals.usedUnreserved)}} core-h without a CPU limit</div>
+    } @else {
+      <div class="kpi-caption" aria-hidden="true">&nbsp;</div>
+    }
+    @if (totals.allocated > 0) {
+      <dl class="breakdown">
+        <div><dt>Reserved</dt><dd>{{format.coreHours(totals.allocated)}} core-h</dd></div>
+        <div class="part"><dt>of which requested by the jobs</dt><dd>{{format.coreHours(totals.allocatedRequested)}} core-h</dd></div>
+        <div class="part"><dt>of which hatchery default size <app-info-tip [text]="defaultSizeHint"></app-info-tip></dt>
+          <dd>{{format.coreHours(totals.allocatedDefault)}} core-h</dd></div>
+        <div class="secondary"><dt>Never used <app-info-tip text="CPU reserved and left unused by the runs, over their building time. A run whose CPU could not be measured is not counted"></app-info-tip></dt>
+          <dd>{{format.coreHours(totals.unused)}} core-h ({{format.percent(totals.unusedShare)}})</dd></div>
+      </dl>
+    } @else {
+      <div class="kpi-caption">No CPU reserved: the jobs ran without a CPU limit</div>
+    }
+  </nz-card>
+  <nz-card nzSize="small" class="kpi">
+    @if (totals.memoryAllocated > 0) {
+      <nz-statistic [nzTitle]="memoryTitle" [nzValue]="format.gibHours(totals.memoryReached)" nzSuffix="GiB-h"></nz-statistic>
+      <ng-template #memoryTitle>Memory used at peak
+        <app-info-tip text="Memory reserved up to the peak of each run, over its building time"></app-info-tip></ng-template>
+      <div class="kpi-caption" aria-hidden="true">&nbsp;</div>
+      <dl class="breakdown">
+        <div><dt>Reserved</dt><dd>{{format.gibHours(totals.memoryAllocated)}} GiB-h</dd></div>
+        <div class="part"><dt>of which requested by the jobs</dt><dd>{{format.gibHours(totals.memoryAllocatedRequested)}} GiB-h</dd></div>
+        <div class="part"><dt>of which hatchery default size <app-info-tip [text]="defaultSizeHint"></app-info-tip></dt>
+          <dd>{{format.gibHours(totals.memoryAllocatedDefault)}} GiB-h</dd></div>
+        <div class="secondary"><dt>Never reached <app-info-tip text="Memory reserved above the peak of each run, over its building time"></app-info-tip></dt>
+          <dd>{{format.gibHours(totals.memoryUnused)}} GiB-h ({{format.percent(totals.memoryUnusedShare)}})</dd></div>
+      </dl>
+    } @else {
+      <nz-statistic nzTitle="Memory used at peak" nzValue="–"></nz-statistic>
+      <div class="kpi-caption">No memory reservation reported</div>
+    }
+  </nz-card>
+  <nz-card nzSize="small" class="kpi">
+    <nz-statistic nzTitle="Runs" [nzValue]="totals.runs"></nz-statistic>
+    <div class="kpi-caption">{{format.duration(totals.building)}} of building time</div>
+  </nz-card>
+  <nz-card nzSize="small" class="kpi" [class.warn]="totals.oom > 0">
+    @if (totals.oom > 0) {
+      <nz-statistic nzTitle="OOM kills" [nzValue]="totals.oom" [nzPrefix]="oomIcon"></nz-statistic>
+      <ng-template #oomIcon><span nz-icon nzType="warning" nzTheme="outline" aria-hidden="true"></span></ng-template>
+    } @else {
+      <nz-statistic nzTitle="OOM kills" [nzValue]="0"></nz-statistic>
+    }
+  </nz-card>
+</div>

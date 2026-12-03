@@ -1,13 +1,34 @@
+// Mark colours are validated as a set on #ffffff and #141414, verdicts in bar order: recheck all.
 @mixin light {
   --viz-text: rgba(0, 0, 0, 0.85);
-  // The ng-zorro secondary text (0.45) is below 4.5:1 on white.
   --viz-text-secondary: rgba(0, 0, 0, 0.65);
   --viz-alert-text: #cf1322;
   --viz-focus: #1677ff;
+  --viz-border: #f0f0f0;
   --viz-outline: #d9d9d9;
   --viz-hover: rgba(0, 0, 0, 0.03);
 
   --viz-declining: #c98500;
+
+  --viz-used: #2a78d6;
+  --viz-unused: #dce9f9;
+  --viz-unused-edge: #2a78d6;
+
+  --viz-segment-track: #f0f0f0;
+  --viz-segment-selected: #0958d9;
+
+  --viz-fits: #0ca30c;
+  --viz-oversized: #6250d6;
+  --viz-undersized: #c98500;
+  --viz-oom: #d03b3b;
+  --viz-unknown: #8c8c8c;
+
+  // Texts printed on the verdict fills, at 4.5:1 or more.
+  --viz-on-fits: #0b0b0b;
+  --viz-on-oversized: #ffffff;
+  --viz-on-undersized: #0b0b0b;
+  --viz-on-oom: #ffffff;
+  --viz-on-unknown: #0b0b0b;
 }
 
 @mixin night {
@@ -15,10 +36,30 @@
   --viz-text-secondary: rgba(255, 255, 255, 0.65);
   --viz-alert-text: #ff7875;
   --viz-focus: #3c9ae8;
+  --viz-border: #303030;
   --viz-outline: #434343;
   --viz-hover: rgba(255, 255, 255, 0.04);
 
   --viz-declining: #c98500;
+
+  --viz-used: #3987e5;
+  --viz-unused: #1a2638;
+  --viz-unused-edge: #3987e5;
+
+  --viz-segment-track: #1f1f1f;
+  --viz-segment-selected: #1668dc;
+
+  --viz-fits: #0ca30c;
+  --viz-oversized: #9085e9;
+  --viz-undersized: #c98500;
+  --viz-oom: #d03b3b;
+  --viz-unknown: #737373;
+
+  --viz-on-fits: #0b0b0b;
+  --viz-on-oversized: #0b0b0b;
+  --viz-on-undersized: #0b0b0b;
+  --viz-on-oom: #ffffff;
+  --viz-on-unknown: #ffffff;
 }
 
 // A host on an always dark surface, as the job panel, carries the `dark` class.
@@ -40,6 +81,25 @@
     .ant-typography.ant-typography-secondary,
     .ant-empty-description {
       color: var(--viz-text-secondary);
+    }
+  }
+}
+
+// ng-zorro segmented controls, whose selected option barely stands out: white on blue, 3:1 on the track.
+@mixin segmented {
+  :host ::ng-deep .ant-segmented {
+    background-color: var(--viz-segment-track);
+    color: var(--viz-text-secondary);
+
+    .ant-segmented-item:hover:not(.ant-segmented-item-selected) {
+      color: var(--viz-text);
+    }
+
+    .ant-segmented-item-selected,
+    .ant-segmented-thumb {
+      background-color: var(--viz-segment-selected);
+      color: #ffffff;
+      box-shadow: none;
     }
   }
 }

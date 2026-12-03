@@ -203,6 +203,85 @@ func (r V2JobResourceReport) computeVerdict(t V2JobResourceThresholds) V2JobReso
 	return V2JobResourceVerdictFits
 }
 
+type V2JobResourceAggregate struct {
+	ProjectKey           string  `json:"project_key" db:"project_key"`
+	VCSServer            string  `json:"vcs_server" db:"vcs_server"`
+	Repository           string  `json:"repository" db:"repository"`
+	WorkflowName         string  `json:"workflow_name" db:"workflow_name"`
+	JobID                string  `json:"job_id" db:"job_id"`
+	Flavor               string  `json:"flavor" db:"flavor"`
+	Runs                 int64   `json:"runs" db:"runs"`
+	CoreSecondsAllocated float64 `json:"core_seconds_allocated" db:"core_seconds_allocated"`
+	CoreSecondsUsed      float64 `json:"core_seconds_used" db:"core_seconds_used"`
+	// CoreSecondsUsedReserved only counts the runs with a CPU limit.
+	CoreSecondsUsedReserved float64 `json:"core_seconds_used_reserved" db:"core_seconds_used_reserved"`
+	// CoreSecondsUnused: reserved and not used, by the runs whose CPU was measured, see job-resource-report.md §3.1.
+	CoreSecondsUnused      float64          `json:"core_seconds_unused" db:"core_seconds_unused"`
+	MemorySecondsAllocated float64          `json:"memory_seconds_allocated" db:"memory_seconds_allocated"`
+	MemorySecondsUnused    float64          `json:"memory_seconds_unused" db:"memory_seconds_unused"`
+	MemoryRatioP95         *float64         `json:"memory_ratio_p95,omitempty" db:"memory_ratio_p95"`
+	OOMKills               int64            `json:"oom_kills" db:"oom_kills"`
+	Verdicts               map[string]int64 `json:"verdicts" db:"-"`
+	// BuildingSeconds sums the building time of the runs: core-seconds are vCPU × this time.
+	BuildingSeconds float64 `json:"building_seconds" db:"building_seconds"`
+	// The part of the reservation made by runs on the hatchery default size.
+	CoreSecondsAllocatedDefault   float64 `json:"core_seconds_allocated_default" db:"core_seconds_allocated_default"`
+	MemorySecondsAllocatedDefault float64 `json:"memory_seconds_allocated_default" db:"memory_seconds_allocated_default"`
+	// Size requested and highest usage over the runs, see job-resource-report.md §3.1; absent when never known.
+	VCPU          *float64 `json:"vcpu,omitempty" db:"vcpu"`
+	Memory        *int64   `json:"memory,omitempty" db:"memory"`
+	CPUP95Max     *float64 `json:"cpu_p95_max,omitempty" db:"cpu_p95_max"`
+	MemoryPeakMax *int64   `json:"memory_peak_max,omitempty" db:"memory_peak_max"`
+	DefaultSize   bool     `json:"default_size" db:"default_size"`
+}
+
+type V2JobResourceSummary struct {
+	Runs                 int64   `json:"runs"`
+	CoreSecondsAllocated float64 `json:"core_seconds_allocated"`
+	CoreSecondsUsed      float64 `json:"core_seconds_used"`
+	// CoreSecondsUsedReserved only counts the runs with a CPU limit.
+	CoreSecondsUsedReserved float64          `json:"core_seconds_used_reserved"`
+	CoreSecondsUnused       float64          `json:"core_seconds_unused"`
+	MemorySecondsAllocated  float64          `json:"memory_seconds_allocated"`
+	MemorySecondsUnused     float64          `json:"memory_seconds_unused"`
+	OOMKills                int64            `json:"oom_kills"`
+	Verdicts                map[string]int64 `json:"verdicts"`
+	BuildingSeconds         float64          `json:"building_seconds"`
+	// The part of the reservation made by runs on the hatchery default size.
+	CoreSecondsAllocatedDefault   float64 `json:"core_seconds_allocated_default"`
+	MemorySecondsAllocatedDefault float64 `json:"memory_seconds_allocated_default"`
+}
+
+// Add sums the figures of a job and flavor pair into the totals.
+func (s *V2JobResourceSummary) Add(a V2JobResourceAggregate) {
+	s.Runs += a.Runs
+	s.CoreSecondsAllocated += a.CoreSecondsAllocated
+	s.CoreSecondsUsed += a.CoreSecondsUsed
+	s.CoreSecondsUsedReserved += a.CoreSecondsUsedReserved
+	s.CoreSecondsUnused += a.CoreSecondsUnused
+	s.MemorySecondsAllocated += a.MemorySecondsAllocated
+	s.MemorySecondsUnused += a.MemorySecondsUnused
+	s.BuildingSeconds += a.BuildingSeconds
+	s.CoreSecondsAllocatedDefault += a.CoreSecondsAllocatedDefault
+	s.MemorySecondsAllocatedDefault += a.MemorySecondsAllocatedDefault
+	s.OOMKills += a.OOMKills
+	if s.Verdicts == nil {
+		s.Verdicts = map[string]int64{}
+	}
+	for v, n := range a.Verdicts {
+		s.Verdicts[v] += n
+	}
+}
+
+type V2JobResourceProjectReport struct {
+	Summary V2JobResourceSummary     `json:"summary"`
+	Jobs    []V2JobResourceAggregate `json:"jobs"`
+	// Hidden counts the pairs left out of Jobs for having no oversized, undersized or oom run.
+	Hidden int64 `json:"hidden"`
+	// Truncated counts the job and flavor pairs to list that the limit of the list left out.
+	Truncated int64 `json:"truncated,omitempty"`
+}
+
 // HatcheryCapacity: a zero maximum means no such limit; LimitReached covers the time since the previous report.
 type HatcheryCapacity struct {
 	Region       string   `json:"region"`
