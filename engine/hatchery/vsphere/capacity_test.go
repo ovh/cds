@@ -10,6 +10,9 @@ import (
 	"github.com/vmware/govmomi/vim25/mo"
 	"github.com/vmware/govmomi/vim25/types"
 	"go.uber.org/mock/gomock"
+
+	"github.com/ovh/cds/sdk"
+	"github.com/ovh/cds/sdk/hatchery"
 )
 
 func TestCountAllocatedResources(t *testing.T) {
@@ -117,4 +120,16 @@ func TestCountAllocatedResources(t *testing.T) {
 	// Only worker-abc (4 vCPUs, 8192 MB) — provision-v2-xxx is powered-off, excluded
 	assert.Equal(t, 4, cpus, "expected 4 vCPUs")
 	assert.Equal(t, 8192, mem, "expected 8192 MB")
+
+	// The same count, grouped by flavor: the provisioned VM holds no vCPU while powered off.
+	h.Config.Flavors = []VSphereFlavorConfig{{Name: "medium", CPUs: 4, MemoryMB: 8192}}
+	capacity, err := h.ResourceCapacity(ctx)
+	assert.NoError(t, err)
+	assert.Equal(t, hatchery.ResourceCapacity{
+		VCPU: 4, Memory: 8192 << 20, GroupedBy: sdk.HatcheryCapacityByFlavor,
+		Groups: []sdk.HatcheryCapacityGroup{
+			{Name: "2 vCPU, 4096 MB", Counts: map[string]int64{sdk.HatcheryCapacityProvisioned: 1}},
+			{Name: "medium", VCPU: 4, Memory: 8192 << 20, Counts: map[string]int64{sdk.HatcheryCapacityWorker: 1}},
+		},
+	}, capacity)
 }

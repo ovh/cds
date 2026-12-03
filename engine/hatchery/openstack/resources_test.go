@@ -35,12 +35,20 @@ func TestHatcheryOpenstack_ResourceCapacity(t *testing.T) {
 		{Name: "medium", VCPUs: 4, RAM: 15000},
 	}
 	h.cache.SetServers([]servers.Server{
-		{Metadata: map[string]string{"flavor": "small"}},
-		{Metadata: map[string]string{"flavor": "medium"}},
-		{Metadata: map[string]string{"flavor": "unknown"}},
+		{Metadata: map[string]string{"flavor": "small"}, Status: "ACTIVE"},
+		{Metadata: map[string]string{"flavor": "small"}, Status: "ERROR"},
+		{Metadata: map[string]string{"flavor": "medium"}, Status: "BUILD"},
+		{Metadata: map[string]string{"flavor": "unknown"}, Status: "ACTIVE"},
 	})
 
 	c, err := h.ResourceCapacity(context.TODO())
 	require.NoError(t, err)
-	require.Equal(t, hatchery.ResourceCapacity{VCPU: 6, MaxVCPU: 20, Memory: 22000 << 20}, c)
+	require.Equal(t, hatchery.ResourceCapacity{
+		VCPU: 8, MaxVCPU: 20, Memory: 29000 << 20, GroupedBy: sdk.HatcheryCapacityByFlavor,
+		Groups: []sdk.HatcheryCapacityGroup{
+			{Name: "medium", VCPU: 4, Memory: 15000 << 20, Counts: map[string]int64{sdk.HatcheryCapacityWorker: 1}},
+			{Name: "small", VCPU: 4, Memory: 14000 << 20, Counts: map[string]int64{sdk.HatcheryCapacityWorker: 1, sdk.HatcheryCapacityError: 1}},
+			{Name: "unknown", Counts: map[string]int64{sdk.HatcheryCapacityWorker: 1}},
+		},
+	}, c)
 }

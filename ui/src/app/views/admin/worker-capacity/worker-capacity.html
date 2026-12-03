@@ -48,7 +48,39 @@
                 } @else {
                   @for (m of card.meters; track m.key) {
                     <app-capacity-meter [label]="m.label" [value]="m.value" [percent]="m.percent"
-                      [unlimited]="m.unlimited" [reached]="m.reached" [over]="m.over"></app-capacity-meter>
+                      [unlimited]="m.unlimited" [reached]="m.reached" [over]="m.over" [caption]="m.caption"></app-capacity-meter>
+                  }
+                  @if (card.groups.length > 0) {
+                    <div class="groups" role="group" [attr.aria-label]="card.groupsTitle + ' of ' + card.view.hatchery_name">
+                      <div class="groups-title">{{card.groupsTitle}}</div>
+                      @for (g of card.groups; track g.name) {
+                        <div class="group">
+                          <div class="group-head">
+                            <span class="group-name" [title]="g.name">{{g.name}}</span>
+                            <span class="group-value">{{g.value}}</span>
+                          </div>
+                          @if (g.segments) {
+                            <div class="stack" aria-hidden="true">
+                              @for (s of g.segments; track s.kind) {
+                                <span class="segment" [ngClass]="'k-' + s.kind" [style.flex-basis.%]="s.percent"></span>
+                              }
+                            </div>
+                          }
+                          <div class="group-detail">
+                            @for (p of g.parts; track p.kind) {
+                              <span class="part">@if (g.segments) {<span class="swatch" [ngClass]="'k-' + p.kind" aria-hidden="true"></span>}{{p.label}}</span>
+                            }
+                            @if (g.size) {
+                              <span class="part">{{g.size}}</span>
+                            }
+                            @if (g.status) {
+                              <span class="group-status"><span nz-icon [nzType]="g.over ? 'close-circle' : 'warning'"
+                                nzTheme="outline" aria-hidden="true"></span>{{g.status}}</span>
+                            }
+                          </div>
+                        </div>
+                      }
+                    </div>
                   }
                   <div class="usage">
                     @if (card.view.jobs?.length > 0) {

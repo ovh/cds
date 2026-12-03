@@ -3,6 +3,7 @@ package swarm
 import (
 	"context"
 	"math"
+	"sort"
 	"time"
 
 	"github.com/docker/docker/api/types"
@@ -67,11 +68,11 @@ func (h *HatcherySwarm) sendServiceEndReason(ctx context.Context, dockerClient *
 	}
 }
 
-// Counts containers like CanAllocateResources does, service and exited ones included.
+// Counts containers like CanAllocateResources does, service and stopped ones included, see job-resource-report.md §2.
 func (h *HatcherySwarm) ResourceCapacity(ctx context.Context) (hatchery.ResourceCapacity, error) {
-	var c hatchery.ResourceCapacity
+	c := hatchery.ResourceCapacity{GroupedBy: sdk.HatcheryCapacityByEngine}
 	var running int
-	for _, dockerClient := range h.dockerClients {
+	for name, dockerClient := range h.dockerClients {
 		if dockerClient.drained.Load() {
 			continue
 		}
@@ -80,16 +81,33 @@ func (h *HatcherySwarm) ResourceCapacity(ctx context.Context) (hatchery.Resource
 			log.Warn(ctx, "hatchery> swarm> ResourceCapacity> %v", err)
 			continue
 		}
-		c.Workers += int64(len(cs))
-		c.MaxWorkers += int64(dockerClient.MaxContainers)
-		for _, w := range cs.FilterWorkers() {
-			if w.State == "running" {
+		g := sdk.HatcheryCapacityGroup{Name: name, Max: int64(dockerClient.MaxContainers), Counts: map[string]int64{}}
+		for _, ct := range cs {
+			kind := containerKind(ct)
+			g.Counts[kind]++
+			if kind == sdk.HatcheryCapacityWorker && ct.State == "running" {
 				running++
 			}
 		}
+		c.Containers += int64(len(cs))
+		c.MaxContainers += g.Max
+		c.Groups = append(c.Groups, g)
 	}
+	sort.Slice(c.Groups, func(i, j int) bool { return c.Groups[i].Name < c.Groups[j].Name })
 	if h.Config.DefaultCPU > 0 {
 		c.VCPU = int64(math.Ceil(h.Config.DefaultCPU * float64(running)))
 	}
 	return c, nil
+}
+
+// A container being created counts as what it is about to run.
+func containerKind(c types.Container) string {
+	switch {
+	case c.State == "exited" || c.State == "dead":
+		return sdk.HatcheryCapacityStopped
+	case c.Labels[LabelServiceName] != "":
+		return sdk.HatcheryCapacityService
+	default:
+		return sdk.HatcheryCapacityWorker
+	}
 }

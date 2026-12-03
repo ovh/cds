@@ -272,7 +272,7 @@ func (h *HatcherySwarm) SpawnWorker(ctx context.Context, spawnArgs hatchery.Spaw
 
 	if !foundDockerClient {
 		if enginesFull {
-			hatchery.RecordLimitReached(h, sdk.HatcheryLimitWorkers)
+			hatchery.RecordLimitReached(h, sdk.HatcheryLimitContainers)
 		}
 		return fmt.Errorf("unable to found suitable docker engine")
 	}
@@ -640,7 +640,7 @@ func (h *HatcherySwarm) CanAllocateResources(ctx context.Context, model sdk.Work
 		return true, nil
 	}
 	if full {
-		hatchery.RecordLimitReached(h, sdk.HatcheryLimitWorkers)
+		hatchery.RecordLimitReached(h, sdk.HatcheryLimitContainers)
 	}
 	return false, lastError
 }

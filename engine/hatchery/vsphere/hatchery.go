@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"sort"
 	"strings"
 	"time"
 
@@ -330,15 +331,55 @@ func (h *HatcheryVSphere) CanAllocateResources(ctx context.Context, model sdk.Wo
 	return true, nil
 }
 
+// ResourceCapacity counts vCPU and memory as countAllocatedResources does, and groups the VMs by flavor.
 // The Resource Pool limit is left out: it is shared with other VMs and its CPU is in MHz.
 func (h *HatcheryVSphere) ResourceCapacity(ctx context.Context) (hatchery.ResourceCapacity, error) {
-	cpus, memoryMB := h.countAllocatedResources(ctx)
-	return hatchery.ResourceCapacity{
-		VCPU:      int64(cpus),
+	c := hatchery.ResourceCapacity{
 		MaxVCPU:   int64(h.Config.MaxCPUs),
-		Memory:    int64(memoryMB) * 1024 * 1024,
 		MaxMemory: int64(h.Config.MaxMemoryMB) * 1024 * 1024,
-	}, nil
+		GroupedBy: sdk.HatcheryCapacityByFlavor,
+	}
+	groups := map[string]*sdk.HatcheryCapacityGroup{}
+	for _, s := range h.getRawVMs(ctx) {
+		annot := getVirtualMachineCDSAnnotation(ctx, s)
+		if annot == nil || annot.HatcheryName != h.Name() || annot.Model {
+			continue
+		}
+		cpus, memoryMB := int(s.Summary.Config.NumCpu), int(s.Summary.Config.MemorySizeMB)
+		name := h.flavorName(cpus, memoryMB)
+		g, ok := groups[name]
+		if !ok {
+			g = &sdk.HatcheryCapacityGroup{Name: name, Counts: map[string]int64{}}
+			groups[name] = g
+		}
+		if annot.Provisioning {
+			g.Counts[sdk.HatcheryCapacityProvisioned]++
+		} else {
+			g.Counts[sdk.HatcheryCapacityWorker]++
+		}
+		if s.Summary.Runtime.PowerState == types.VirtualMachinePowerStatePoweredOff {
+			continue
+		}
+		g.VCPU += int64(cpus)
+		g.Memory += int64(memoryMB) * 1024 * 1024
+		c.VCPU += int64(cpus)
+		c.Memory += int64(memoryMB) * 1024 * 1024
+	}
+	for _, g := range groups {
+		c.Groups = append(c.Groups, *g)
+	}
+	sort.Slice(c.Groups, func(i, j int) bool { return c.Groups[i].Name < c.Groups[j].Name })
+	return c, nil
+}
+
+// flavorName names a VM by the configured flavor of its size, or by its size.
+func (h *HatcheryVSphere) flavorName(cpus, memoryMB int) string {
+	for _, f := range h.Config.Flavors {
+		if f.CPUs == cpus && f.MemoryMB == memoryMB {
+			return f.Name
+		}
+	}
+	return fmt.Sprintf("%d vCPU, %d MB", cpus, memoryMB)
 }
 
 // countAllocatedResources returns the total vCPUs and memory (MB) currently allocated

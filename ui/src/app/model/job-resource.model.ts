@@ -170,7 +170,31 @@ export enum HatcheryLimit {
     Workers = 'workers',
     VCPU = 'vcpu',
     Memory = 'memory',
-    Provider = 'provider'
+    Provider = 'provider',
+    Containers = 'containers'
+}
+
+export enum HatcheryCapacityGroupedBy {
+    Engine = 'engine',
+    Flavor = 'flavor'
+}
+
+/** What the groups of a hatchery capacity count, see job-resource-report.md §2. */
+export enum HatcheryCapacityKind {
+    Worker = 'worker',
+    Service = 'service',
+    Stopped = 'stopped',
+    Provisioned = 'provisioned',
+    Error = 'error'
+}
+
+/** A docker engine or a flavor; a zero maximum means no limit of its own. */
+export class HatcheryCapacityGroup {
+    name: string;
+    max: number;
+    vcpu: number;
+    memory: number;
+    counts: { [kind: string]: number };
 }
 
 /** A zero maximum means no such limit. */
@@ -184,6 +208,10 @@ export class HatcheryCapacity {
     memory: number;
     max_memory: number;
     limit_reached: Array<string>;
+    containers: number;
+    max_containers: number;
+    grouped_by: string;
+    groups: Array<HatcheryCapacityGroup>;
 }
 
 export class HatcheryCapacityView {
@@ -221,7 +249,7 @@ export class JobResourceFormat {
         [JobResourceVerdict.Undersized]: {
             label: 'Undersized',
             icon: 'warning',
-            description: 'Memory peak at 90 % or more of the memory allocated, or tasks often waiting for CPU or memory'
+            description: 'Memory peak at 90 % or more of the memory allocated, or tasks often stalled on memory; never for the default size of the hatchery'
         },
         [JobResourceVerdict.Oversized]: {
             label: 'Oversized',
@@ -244,8 +272,18 @@ export class JobResourceFormat {
         [HatcheryLimit.Workers]: 'workers',
         [HatcheryLimit.VCPU]: 'vCPU',
         [HatcheryLimit.Memory]: 'memory',
-        [HatcheryLimit.Provider]: 'provider'
+        [HatcheryLimit.Provider]: 'provider',
+        [HatcheryLimit.Containers]: 'containers'
     };
+
+    /** In the order they are drawn. */
+    static readonly CAPACITY_KINDS: Array<{ kind: string, one: string, many: string }> = [
+        { kind: HatcheryCapacityKind.Worker, one: 'worker', many: 'workers' },
+        { kind: HatcheryCapacityKind.Service, one: 'service', many: 'services' },
+        { kind: HatcheryCapacityKind.Stopped, one: 'stopped', many: 'stopped' },
+        { kind: HatcheryCapacityKind.Provisioned, one: 'provisioned', many: 'provisioned' },
+        { kind: HatcheryCapacityKind.Error, one: 'in error', many: 'in error' }
+    ];
 
     static readonly END_REASONS: { [reason: string]: { label: string, icon: string } } = {
         oom_killed: { label: 'Worker killed for memory', icon: 'close-circle' },
