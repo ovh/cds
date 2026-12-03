@@ -15,8 +15,8 @@
     <nz-form-label [nzSpan]="6" nzFor="repository">Repository</nz-form-label>
     <nz-form-control [nzSpan]="14">
       <nz-row>
-        <nz-select nzShowSearch nzAllowClear nzPlaceHolder="Select a Repository" formControlName="repository"
-          id="repository">
+        <nz-select nzShowSearch [nzServerSearch]="serverSearch()" nzAllowClear nzPlaceHolder="Type to search a Repository"
+          formControlName="repository" id="repository" [nzLoading]="loaders.repository" (nzOnSearch)="onSearch($event)">
           @for (r of repositories; track r) {
             <nz-option [nzValue]="r.fullname" [nzLabel]="r.fullname"></nz-option>
           }
