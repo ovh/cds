@@ -118,6 +118,27 @@ func TestCollectorSendsNothingUnmeasured(t *testing.T) {
 	require.Empty(t, rec.sent, "zeros read from nothing are no usage")
 }
 
+func TestCollectorPanicNeverReachesTheJob(t *testing.T) {
+	log.Factory = log.NewTestingWrapper(t)
+	f := newCgroupV2Fixture(t)
+	// Memory past 80 %: the first sample sends at once.
+	f.set(1_000_000, 850, 0)
+	panicking := func(context.Context, sdk.V2JobResourceUsage) error { panic("unexpected") }
+	c := newCollector(newProbe(f.root, noEnv), panicking, time.Now)
+	ctx, cancel := context.WithCancel(context.Background())
+	c.cancel = cancel
+	c.done = make(chan struct{})
+	go c.run(ctx)
+	select {
+	case <-c.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the sampling should stop on the panic")
+	}
+
+	c.Finish(context.Background())
+	c.Stop()
+}
+
 func TestCollectorWithoutProbe(t *testing.T) {
 	c := &Collector{}
 	c.Finish(context.Background())

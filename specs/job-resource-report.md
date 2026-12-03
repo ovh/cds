@@ -91,6 +91,9 @@ The worker reports:
 Immediate reports are rate limited to one every five seconds, so a job whose usage keeps moving
 cannot flood the API.
 
+Reporting never fails a job: a report the API refuses or does not answer within ten seconds is
+retried with the next one, and a worker that cannot measure lets its job run unmeasured.
+
 ### 1.5 Derived Values and Verdict
 
 When the report is completed, the API computes:
