@@ -328,9 +328,15 @@ type VCSAuthorizedClient interface {
 	PullRequests(ctx context.Context, repo string, opts VCSPullRequestOptions) ([]VCSPullRequest, error)
 }
 
+// VCSRepoSearcher is implemented by the vcs clients that can search repositories by name server side.
+type VCSRepoSearcher interface {
+	SearchRepos(ctx context.Context, query string) ([]VCSRepo, error)
+}
+
 type VCSAuthorizedClientService interface {
 	VCSAuthorizedClientCommon
 	PullRequests(ctx context.Context, repo string, mods ...VCSRequestModifier) ([]VCSPullRequest, error)
+	SearchRepos(ctx context.Context, query string) ([]VCSRepo, error)
 	IsBitbucketCloud() bool
 }
 
