@@ -62,6 +62,11 @@ type dbV2WorkflowVersion struct {
 	sdk.V2WorkflowVersion
 }
 
+// dbJobResourceReport is neither signed nor written whole: see the writers in dao_job_resource.go.
+type dbJobResourceReport struct {
+	sdk.V2JobResourceReport
+}
+
 func init() {
 	gorpmapping.Register(gorpmapping.New(dbWorkflowRun{}, "v2_workflow_run", false, "id"))
 	gorpmapping.Register(gorpmapping.New(dbWorkflowRunJob{}, "v2_workflow_run_job", false, "id"))
@@ -70,4 +75,5 @@ func init() {
 	gorpmapping.Register(gorpmapping.New(dbWorkflowHook{}, "v2_workflow_hook", false, "id"))
 	gorpmapping.Register(gorpmapping.New(dbV2WorkflowRunResult{}, "v2_workflow_run_result", false, "id"))
 	gorpmapping.Register(gorpmapping.New(dbV2WorkflowVersion{}, "v2_workflow_version", false, "id"))
+	gorpmapping.Register(gorpmapping.New(dbJobResourceReport{}, "v2_job_resource_report", false, "run_job_id"))
 }
