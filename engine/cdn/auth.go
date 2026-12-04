@@ -11,6 +11,7 @@ import (
 	"github.com/ovh/cds/engine/cdn/item"
 	"github.com/ovh/cds/engine/service"
 	"github.com/ovh/cds/sdk"
+	cdslog "github.com/ovh/cds/sdk/log"
 	"github.com/ovh/cds/sdk/telemetry"
 	"github.com/rockbears/log"
 )
@@ -72,6 +73,28 @@ func (s *Service) sessionID(ctx context.Context) string {
 		}
 	}
 	return ""
+}
+
+// sudoSession returns an error unless the session of the request belongs to an admin, and tracks the given admin
+// action as sudo in the logs.
+func (s *Service) sudoSession(ctx context.Context, r *http.Request, action string) error {
+	sessionID := s.sessionID(ctx)
+	data, err := s.Client.AuthSessionGet(ctx, sessionID)
+	if err != nil {
+		return err
+	}
+	u := data.Consumer.AuthConsumerUser.AuthentifiedUser
+	if u == nil || u.Ring != sdk.UserRingAdmin {
+		return sdk.WithStack(sdk.ErrUnauthorized)
+	}
+
+	ctx = context.WithValue(ctx, cdslog.Sudo, true)
+	ctx = context.WithValue(ctx, cdslog.AuthSessionID, sessionID)
+	ctx = context.WithValue(ctx, cdslog.AuthConsumerID, data.Consumer.ID)
+	ctx = context.WithValue(ctx, cdslog.AuthUserID, u.ID)
+	ctx = context.WithValue(ctx, cdslog.AuthUsername, u.Username)
+	log.Info(ctx, "%s as admin", action)
+	return nil
 }
 
 func (s *Service) itemAccessCheck(ctx context.Context, req *http.Request, item sdk.CDNItem) error {
