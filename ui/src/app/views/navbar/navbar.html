@@ -46,6 +46,10 @@
               </div>
             </a>
           </li>
+        } @empty {
+          <li nz-menu-item nzDisabled class="navbar-bookmark-empty">
+            No bookmark yet: star a project next to this selector, or a workflow from one of its runs or from Explore.
+          </li>
         }
       </ul>
     </nz-dropdown-menu>

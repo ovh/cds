@@ -26,6 +26,8 @@ import { isRunBehind, RUN_SUMMARY_HEADERS, runInsertIndex } from "app/service/wo
 import { SearchResultType } from "app/model/search.model";
 import { DisplaySearchResult } from "app/views/search/search.component";
 import { WorkflowNameComponent } from "app/shared/workflow-name/workflow-name.component";
+import { ProjectService } from "app/service/project/project.service";
+import { ProjectV2RepositoryAddComponent, ProjectV2RepositoryAddComponentParams } from "../explore/repository-add/repository-add.component";
 
 @Component({
 	standalone: false,
@@ -74,8 +76,11 @@ export class ProjectV2RunListComponent implements OnInit, OnDestroy {
 	connectedSubscription: Subscription;
 	animatedRuns: { [key: string]: boolean } = {};
 	matchingWorkflows: Array<DisplaySearchResult> = [];
+	/** Where the project stands on the way to its first run, when it has none, see workflow-run-search.md §6. */
+	firstRun: { step: number, hasVCS: boolean } = null;
 
 	private _http = inject(HttpClient);
+	private _projectService = inject(ProjectService);
 	private _searchService = inject(SearchService);
 	private _messageService = inject(NzMessageService);
 	private _cd = inject(ChangeDetectorRef);
@@ -211,7 +216,7 @@ export class ProjectV2RunListComponent implements OnInit, OnDestroy {
 				})));
 			this.totalCount = res.totalCount;
 			this.runs = res.runs;
-			await this.loadMatchingWorkflows();
+			await Promise.all([this.loadMatchingWorkflows(), this.loadFirstRun()]);
 		} catch (e) {
 			this._messageService.error(`Unable to list workflow runs: ${ErrorUtils.print(e)}`, { nzDuration: 2000 });
 		}
@@ -247,6 +252,44 @@ export class ProjectV2RunListComponent implements OnInit, OnDestroy {
 		} catch (e) {
 			// Only a hint, a failure here must not hide the empty result state.
 		}
+	}
+
+	// A project without any run, looked at without any search, is told what it lacks to get a first one:
+	// a repository, then a workflow in it, then the run itself.
+	async loadFirstRun(): Promise<void> {
+		this.firstRun = null;
+		if (this.totalCount > 0 || this.filterText !== '') {
+			return;
+		}
+
+		try {
+			const vcss = await lastValueFrom(this._projectService.listVCSProject(this.project.key));
+			const repositories = await Promise.all(vcss.map(v => lastValueFrom(this._projectService.getVCSRepositories(this.project.key, v.name))));
+			const hasRepository = repositories.some(r => r?.length > 0);
+			let hasWorkflow = false;
+			if (hasRepository) {
+				const res = await lastValueFrom(this._searchService.search({
+					project: this.project.key,
+					type: SearchResultType.Workflow
+				}, 0, 1));
+				hasWorkflow = res.results.length > 0;
+			}
+			this.firstRun = { step: !hasRepository ? 0 : (!hasWorkflow ? 1 : 2), hasVCS: vcss.length > 0 };
+		} catch (e) {
+			// Only a guide, a failure leaves the plain empty state.
+		}
+	}
+
+	openRepositoryAddDrawer(): void {
+		const drawerRef = this._drawerService.create<ProjectV2RepositoryAddComponent, { value: string }, string>({
+			nzTitle: 'Add a new Repository',
+			nzContent: ProjectV2RepositoryAddComponent,
+			nzContentParams: {
+				params: <ProjectV2RepositoryAddComponentParams>{}
+			},
+			nzSize: 'large'
+		});
+		drawerRef.afterClose.subscribe(() => this.refresh());
 	}
 
 	workflowPath(result: DisplaySearchResult): string {

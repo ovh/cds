@@ -69,7 +69,7 @@ export class WorkflowDeleteModalComponent implements OnInit {
             }))
             .subscribe(() => {
                 this._toast.success('', this._translate.instant('workflow_deleted'));
-                this._router.navigate(['/project', this.project.key], { queryParams: { tab: 'workflows' } });
+                this._router.navigate(['/project', this.project.key, 'legacy'], { queryParams: { tab: 'workflows' } });
                 this._modal.destroy();
         });
     }

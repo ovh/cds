@@ -21,6 +21,7 @@ import { ErrorUtils } from 'app/shared/error.utils';
 import { V2ProjectService } from 'app/service/projectv2/project.service';
 import { Bookmark, BookmarkType } from 'app/model/bookmark.model';
 import { BookmarkLoad, BookmarkState } from 'app/store/bookmark.state';
+import { projectSwitchTarget } from 'app/views/project/project-navigation';
 
 @Component({
     standalone: false,
@@ -141,8 +142,9 @@ export class NavbarComponent implements OnInit, OnDestroy {
         }
     }
 
-    navigateToProject(key): void {
-        this._router.navigate(['project/' + key]);
+    navigateToProject(key: string): void {
+        const target = projectSwitchTarget(this._router.parseUrl(this._router.url), key);
+        this._router.navigate(target.commands, { queryParams: target.queryParams });
     }
 
     navigateToWorkflow(key: string, workflowName: string): void {

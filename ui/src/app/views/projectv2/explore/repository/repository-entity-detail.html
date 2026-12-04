@@ -15,6 +15,7 @@
   </div>
   <span class="spacer"></span>
   @if (isWorkflow && content) {
+    <app-favorite-button type="workflow" [id]="fullName"></app-favorite-button>
     <button nz-button nzType="primary" nzSize="small" (click)="openRunStartDrawer()">
       <span nz-icon nzType="caret-right" nzTheme="fill" aria-hidden="true"></span>Run
     </button>

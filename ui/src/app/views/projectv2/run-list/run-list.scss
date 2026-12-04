@@ -192,6 +192,49 @@
       color: inherit;
     }
 
+    // The way to a first run: where the project stands, then what to do next.
+    .first-run {
+      max-width: 780px;
+      margin: 40px auto;
+      color: inherit;
+
+      .message {
+        text-align: center;
+
+        h3 {
+          font-size: 18px;
+          font-weight: 500;
+          color: inherit;
+          margin-bottom: 8px;
+        }
+
+        p {
+          margin-bottom: 24px;
+          text-wrap: balance;
+        }
+      }
+
+      nz-steps {
+        text-align: left;
+      }
+
+      .next {
+        margin-top: 24px;
+        text-align: center;
+
+        p {
+          text-wrap: balance;
+        }
+
+        .actions {
+          display: flex;
+          flex-direction: row;
+          justify-content: center;
+          gap: 8px;
+        }
+      }
+    }
+
     .no-run {
       max-width: 780px;
       margin: 40px auto;

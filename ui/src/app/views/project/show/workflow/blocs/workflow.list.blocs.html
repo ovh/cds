@@ -2,7 +2,7 @@
   <nz-row [nzGutter]="{ xs: 8, sm: 16, md: 24, lg: 32 }">
     @for (wf of workflows; track wf) {
       <nz-col class="cardContainer" [nzSpan]="6">
-        <app-card appClickable [routerLink]="['./workflow', wf.name]" [title]="wf.name" [description]="wf.description" [image]="wf.icon"></app-card>
+        <app-card appClickable [routerLink]="['../workflow', wf.name]" [title]="wf.name" [description]="wf.description" [image]="wf.icon"></app-card>
         <div class="nzSegment extra">
           <span>
             @for (label of wf?.labels?.slice(0, 3); track label) {

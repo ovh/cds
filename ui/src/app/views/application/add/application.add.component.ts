@@ -151,7 +151,7 @@ export class ApplicationAddComponent implements OnInit, OnDestroy {
     }
 
     goToProject(): void {
-        this._router.navigate(['/project', this.project.key], {queryParams: {tab: 'applications'}});
+        this._router.navigate(['/project', this.project.key, 'legacy'], {queryParams: {tab: 'applications'}});
     }
 
     fileEvent(event: { content: string, file: File }) {

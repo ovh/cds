@@ -52,7 +52,7 @@
                 </nz-col>
                 <nz-col [nzSpan]="8" title="Environment" class="center">
                   @if (node.context.environment_id) {
-                    <a href="#" [routerLink]="['/project', project.key]"
+                    <a href="#" [routerLink]="['/project', project.key, 'legacy']"
                       [queryParams]="{ tab: 'environments', envName: workflow.environments[node.context.environment_id].name,workflow: workflow.name, run: nodeRunNum, node: nodeRunID, wpipeline: workflow.pipelines[node.context.pipeline_id].name }">
                       <i nz-icon nzType="environment" nzTheme="outline" aria-hidden="true"></i>
                       {{workflow.environments[node.context.environment_id].name}}

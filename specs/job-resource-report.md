@@ -237,8 +237,8 @@ allowed to see a hatchery with its running jobs.
 The report of a job and the resources page of a project are behind the `job-resource-report` feature:
 maintainers and administrators always see them, the other users only where the feature is enabled,
 its rule being given the `project_key`. Where it is not enabled, the job shows no resources, the page
-is not offered, and their API answers forbidden. The job activity page is not behind it. Workers and
-hatcheries report whatever the feature.
+is not offered — a link to it opens the project home instead — and their API answers forbidden. The
+job activity page is not behind it. Workers and hatcheries report whatever the feature.
 
 ### 4.2 Who Writes
 

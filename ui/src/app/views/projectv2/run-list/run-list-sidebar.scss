@@ -42,6 +42,18 @@
     }
   }
 
+  // Kept focusable, so only hidden from sight until the line is hovered or focused.
+  app-favorite-button {
+    opacity: 0;
+  }
+
+  &:hover,
+  &:focus-within {
+    app-favorite-button {
+      opacity: 1;
+    }
+  }
+
   // Selected state matching ant-menu-item-selected
   &.filter-item-active {
     background-color: #e6f7ff;
@@ -76,6 +88,14 @@
     flex-shrink: 0;
     display: none;
     cursor: pointer;
+  }
+
+  app-favorite-button {
+    flex-shrink: 0;
+    margin-left: 5px;
+    width: 14px;
+    height: 14px;
+    font-size: 14px;
   }
 }
 
