@@ -1,0 +1,283 @@
+name: Tag signature
+# On Forgejo, a pushed tag is identified by its own signature, never by the signature of the tagged commit.
+# git.user stands for the CDS user, whose GPG key is on its CDS profile; git.user.vcs is the account of the project VCS,
+# holding the project GPG key used by CDS jobs.
+vars:
+  cds_project: "ITV2TAGSIGNATURE"
+  git_repo: "it_v2_tag_signature"
+  cds_workflow: "WorkflowTagSignature"
+  cds_workflow_push_tag: "WorkflowPushTag"
+  worker_model: "{{.cds_project}}/my_vcs_server/{{.git.user}}/{{.git_repo}}/docker-debian"
+testcases:
+- name: Prepare test
+  steps:
+    - name: "Verify cdsctl configuration"
+      script: "{{.cdsctl}} -f {{.cdsctl.config}} user me --format json"
+      vars:
+        cdsUser:
+          from: result.systemoutjson.username
+    - type: v2_install_gpg_key
+      cdsctl_command: "{{.cdsctl}} -f {{.cdsctl.config}}"
+      gpg_key_id: "{{.gpg.key_id}}"
+      git_host: "{{.git.host}}"
+      git_user: "{{.git.user}}"
+      git_password: "{{.git.password}}"
+      vars:
+        emailaddress:
+          from: result.emailaddress
+    - type: v2_create_project
+      cdsctl_command: "{{.cdsctl}} -f {{.cdsctl.config}}"
+      cds_project: "{{.cds_project}}"
+      git_host: "{{.git.host}}"
+      git_user: "{{.git.user.vcs}}"
+      git_password: "{{.git.password}}"
+      cds_region: "{{.cds.region}}"
+    - type: v2_add_git_repo
+      cdsctl_command: "{{.cdsctl}} -f {{.cdsctl.config}}"
+      cds_project: "{{.cds_project}}"
+      cds_hook_url: "{{.forgejo.hook.url}}"
+      git_host: "{{.git.host}}"
+      git_user: "{{.git.user}}"
+      git_password: "{{.git.password}}"
+      git_repo: "{{.git_repo}}"
+      git_collaborator: "{{.git.user.vcs}}"
+
+# The workflow is pushed first so that every tagged commit contains it
+- name: CommitSignedByUser
+  steps:
+    - type: v2_push_cds_files_on_repo
+      git_repo: "{{.git_repo}}"
+      git_host: "{{.git.host}}"
+      git_user: "{{.git.user}}"
+      git_email: "{{.Prepare-test.emailaddress}}"
+      git_password: "{{.git.password}}"
+      gpg_key_id: "{{.gpg.key_id}}"
+      files:
+        worker-models/debian.yml:
+          name: docker-debian
+          osarch: linux/amd64
+          type: docker
+          spec:
+            image: buildpack-deps:bookworm
+        workflows/tag.yaml:
+          name: {{.cds_workflow}}
+          on:
+            push:
+              tags:
+              - v*
+          jobs:
+            init:
+              runs-on: {{.worker_model}}
+              steps:
+                - run: echo "Triggered by a tag"
+        workflows/push-tag.yaml:
+          name: {{.cds_workflow_push_tag}}
+          jobs:
+            tag:
+              runs-on: {{.worker_model}}
+              steps:
+                - id: checkout
+                  uses: actions/checkout
+                - id: tag
+                  run: |-
+                    #!/bin/bash
+                    set -ex
+                    git tag -s v3.1.0 -m "tag pushed by CDS"
+                    git push origin v3.1.0
+    - name: Save the commit
+      script: cd /tmp/repos/{{.git_repo}} && git rev-parse HEAD
+      vars:
+        sha:
+          from: result.systemout
+    - type: v2_wait_analysis
+      cdsctl_command: "{{.cdsctl}} -f {{.cdsctl.config}}"
+      cds_project: "{{.cds_project}}"
+      git_repo: "{{.git.user}}/{{.git_repo}}"
+      filter: '.ref=="refs/heads/master" and .commit=="{{.sha}}"'
+      status: Success
+
+- name: UnsignedCommit
+  steps:
+    - name: Push an unsigned commit
+      script: |-
+        #!/bin/bash
+        set -e
+        cd /tmp/repos/{{.git_repo}}
+        echo unsigned > unsigned.txt
+        git add unsigned.txt
+        git -c commit.gpgSign=false commit -m "unsigned commit"
+        git push origin master
+    - name: Save the commit
+      script: cd /tmp/repos/{{.git_repo}} && git rev-parse HEAD
+      vars:
+        sha:
+          from: result.systemout
+    - type: v2_wait_analysis
+      cdsctl_command: "{{.cdsctl}} -f {{.cdsctl.config}}"
+      cds_project: "{{.cds_project}}"
+      git_repo: "{{.git.user}}/{{.git_repo}}"
+      filter: '.ref=="refs/heads/master" and .commit=="{{.sha}}"'
+      status: Skipped
+      assertions:
+        - 'result.analysis ShouldContainSubstring "commit {{.sha}} is not signed"'
+
+- name: CommitSignedByForgejo
+  steps:
+    - name: Create a file through the Forgejo API, which signs the commit with its own key
+      type: http
+      method: POST
+      url: "{{.git.host}}/api/v1/repos/{{.git.user}}/{{.git_repo}}/contents/forgejo.txt"
+      basic_auth_user: "{{.git.user}}"
+      basic_auth_password: "{{.git.password}}"
+      headers:
+        Content-Type: application/json
+      body: >
+        {
+          "branch": "master",
+          "content": "c2lnbmVkIGJ5IGZvcmdlam8K",
+          "message": "commit signed by forgejo"
+        }
+      assertions:
+        - result.statuscode ShouldEqual 201
+        - result.bodyjson.verification.verified ShouldBeTrue
+      vars:
+        sha:
+          from: result.bodyjson.commit.sha
+    - name: Fetch the commit
+      script: cd /tmp/repos/{{.git_repo}} && git pull --ff-only origin master
+    # CDS recognizes the Forgejo key and resolves the author reported by Forgejo, not linked to a CDS user here
+    - type: v2_wait_analysis
+      cdsctl_command: "{{.cdsctl}} -f {{.cdsctl.config}}"
+      cds_project: "{{.cds_project}}"
+      git_repo: "{{.git.user}}/{{.git_repo}}"
+      filter: '.ref=="refs/heads/master" and .commit=="{{.sha}}"'
+      status: Error
+      assertions:
+        - 'result.analysis ShouldContainSubstring "user {{.git.user}} is not linked to a CDS user"'
+
+- name: SignedTagOnCommitSignedByUser
+  steps:
+    - name: Push a signed tag
+      script: cd /tmp/repos/{{.git_repo}} && git tag -s -u {{.gpg.key_id}} v1.0.0 -m "signed tag" {{.CommitSignedByUser.sha}} && git push origin v1.0.0
+    - type: v2_wait_analysis
+      cdsctl_command: "{{.cdsctl}} -f {{.cdsctl.config}}"
+      cds_project: "{{.cds_project}}"
+      git_repo: "{{.git.user}}/{{.git_repo}}"
+      filter: '.ref=="refs/tags/v1.0.0"'
+      status: Success
+    - name: Check the tag triggers the workflow
+      script: "{{.cdsctl}} -f {{.cdsctl.config}} experimental workflow history {{.cds_project}} my_vcs_server {{.git.user}}/{{.git_repo}} {{.cds_workflow}} --format json"
+      assertions:
+        - result.systemoutjson ShouldHaveLength 1
+      retry: 100
+      delay: 1
+      vars:
+        runID:
+          from: result.systemoutjson.systemoutjson0.id
+    - name: Check the run is initiated by the tag signer
+      script: "{{.cdsctl}} -f {{.cdsctl.config}} experimental workflow status {{.cds_project}} {{.runID}} --format json"
+      assertions:
+        - result.systemoutjson.username ShouldEqual "{{.Prepare-test.cdsUser}}"
+
+- name: UnsignedTagOnCommitSignedByUser
+  steps:
+    - name: Push an unsigned annotated tag
+      script: cd /tmp/repos/{{.git_repo}} && git -c tag.gpgSign=false tag -a v1.1.0 -m "unsigned tag" {{.CommitSignedByUser.sha}} && git push origin v1.1.0
+    - type: v2_wait_analysis
+      cdsctl_command: "{{.cdsctl}} -f {{.cdsctl.config}}"
+      cds_project: "{{.cds_project}}"
+      git_repo: "{{.git.user}}/{{.git_repo}}"
+      filter: '.ref=="refs/tags/v1.1.0"'
+      status: Skipped
+      assertions:
+        - 'result.analysis ShouldContainSubstring "tag v1.1.0 is not signed"'
+
+- name: LightweightTagOnCommitSignedByUser
+  steps:
+    - name: Push a lightweight tag
+      script: cd /tmp/repos/{{.git_repo}} && git -c tag.gpgSign=false tag v1.2.0 {{.CommitSignedByUser.sha}} && git push origin v1.2.0
+    - type: v2_wait_analysis
+      cdsctl_command: "{{.cdsctl}} -f {{.cdsctl.config}}"
+      cds_project: "{{.cds_project}}"
+      git_repo: "{{.git.user}}/{{.git_repo}}"
+      filter: '.ref=="refs/tags/v1.2.0"'
+      status: Skipped
+      assertions:
+        - 'result.analysis ShouldContainSubstring "tag v1.2.0 is not signed"'
+    - name: Check the unsigned tags trigger nothing
+      script: "{{.cdsctl}} -f {{.cdsctl.config}} experimental workflow history {{.cds_project}} my_vcs_server {{.git.user}}/{{.git_repo}} {{.cds_workflow}} --format json"
+      assertions:
+        - result.systemoutjson ShouldHaveLength 1
+
+- name: SignedTagOnUnsignedCommit
+  steps:
+    - name: Push a signed tag
+      script: cd /tmp/repos/{{.git_repo}} && git tag -s -u {{.gpg.key_id}} v2.0.0 -m "signed tag" {{.UnsignedCommit.sha}} && git push origin v2.0.0
+    - type: v2_wait_analysis
+      cdsctl_command: "{{.cdsctl}} -f {{.cdsctl.config}}"
+      cds_project: "{{.cds_project}}"
+      git_repo: "{{.git.user}}/{{.git_repo}}"
+      filter: '.ref=="refs/tags/v2.0.0"'
+      status: Success
+    - name: Check the tag triggers the workflow
+      script: "{{.cdsctl}} -f {{.cdsctl.config}} experimental workflow history {{.cds_project}} my_vcs_server {{.git.user}}/{{.git_repo}} {{.cds_workflow}} --format json"
+      assertions:
+        - result.systemoutjson ShouldHaveLength 2
+      retry: 100
+      delay: 1
+      vars:
+        runID:
+          from: result.systemoutjson.systemoutjson0.id
+    - name: Check the run is initiated by the tag signer
+      script: "{{.cdsctl}} -f {{.cdsctl.config}} experimental workflow status {{.cds_project}} {{.runID}} --format json"
+      assertions:
+        - result.systemoutjson.username ShouldEqual "{{.Prepare-test.cdsUser}}"
+
+- name: UnsignedTagOnCommitSignedByForgejo
+  steps:
+    - name: Push an unsigned annotated tag
+      script: cd /tmp/repos/{{.git_repo}} && git -c tag.gpgSign=false tag -a v3.0.0 -m "unsigned tag" {{.CommitSignedByForgejo.sha}} && git push origin v3.0.0
+    - type: v2_wait_analysis
+      cdsctl_command: "{{.cdsctl}} -f {{.cdsctl.config}}"
+      cds_project: "{{.cds_project}}"
+      git_repo: "{{.git.user}}/{{.git_repo}}"
+      filter: '.ref=="refs/tags/v3.0.0"'
+      status: Skipped
+      assertions:
+        - 'result.analysis ShouldContainSubstring "tag v3.0.0 is not signed"'
+    - name: Check the unsigned tag triggers nothing
+      script: "{{.cdsctl}} -f {{.cdsctl.config}} experimental workflow history {{.cds_project}} my_vcs_server {{.git.user}}/{{.git_repo}} {{.cds_workflow}} --format json"
+      assertions:
+        - result.systemoutjson ShouldHaveLength 2
+
+# The checkout signs the tag with the project GPG key, which designates the account of the project VCS
+- name: TagSignedByCDSOnCommitSignedByForgejo
+  steps:
+    - name: Run the workflow pushing a tag
+      script: "{{.cdsctl}} -f {{.cdsctl.config}} experimental workflow run {{.cds_project}} my_vcs_server {{.git.user}}/{{.git_repo}} {{.cds_workflow_push_tag}} --branch master --commit {{.CommitSignedByForgejo.sha}}"
+    - name: Check the workflow pushed the tag
+      script: "{{.cdsctl}} -f {{.cdsctl.config}} experimental workflow history {{.cds_project}} my_vcs_server {{.git.user}}/{{.git_repo}} {{.cds_workflow_push_tag}} --format json"
+      assertions:
+        - result.systemoutjson ShouldHaveLength 1
+        - result.systemoutjson.systemoutjson0.status ShouldEqual "Success"
+      retry: 150
+      delay: 1
+    - type: v2_wait_analysis
+      cdsctl_command: "{{.cdsctl}} -f {{.cdsctl.config}}"
+      cds_project: "{{.cds_project}}"
+      git_repo: "{{.git.user}}/{{.git_repo}}"
+      filter: '.ref=="refs/tags/v3.1.0"'
+      status: Success
+    - name: Check the tag triggers the workflow
+      script: "{{.cdsctl}} -f {{.cdsctl.config}} experimental workflow history {{.cds_project}} my_vcs_server {{.git.user}}/{{.git_repo}} {{.cds_workflow}} --format json"
+      assertions:
+        - result.systemoutjson ShouldHaveLength 3
+      retry: 100
+      delay: 1
+      vars:
+        runID:
+          from: result.systemoutjson.systemoutjson0.id
+    - name: Check the run is initiated by the account of the project VCS
+      script: "{{.cdsctl}} -f {{.cdsctl.config}} experimental workflow status {{.cds_project}} {{.runID}} --format json"
+      assertions:
+        - result.systemoutjson.username ShouldEqual "my_vcs_server/{{.git.user.vcs}}"

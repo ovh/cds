@@ -1,0 +1,29 @@
+executor: v2_wait_analysis
+input:
+  cdsctl_command: ""
+  cds_project: ""
+  git_repo: ""
+  # jq condition selecting the analysis, e.g. .ref=="refs/tags/v1.0.0"
+  filter: ""
+  status: ""
+
+steps:
+  # Wait for the analysis to end with the expected status
+  - script: >
+      {{.input.cdsctl_command}} experimental project analysis list {{.input.cds_project}} my_vcs_server {{.input.git_repo}} --format json |
+      jq -c '[.[] | select({{.input.filter}})][0] // {}'
+    assertions:
+      - result.systemoutjson.status ShouldEqual "{{.input.status}}"
+    retry: 100
+    delay: 1
+    vars:
+      analysisID:
+        from: result.systemoutjson.id
+
+  - script: "{{.input.cdsctl_command}} experimental project analysis show {{.input.cds_project}} my_vcs_server {{.input.git_repo}} {{.analysisID}}"
+    vars:
+      analysis:
+        from: result.systemout
+
+output:
+  analysis: "{{.analysis}}"
