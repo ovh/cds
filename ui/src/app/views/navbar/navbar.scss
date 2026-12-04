@@ -164,3 +164,15 @@
 ::ng-deep body.night .navbar-menu .ant-dropdown-menu-item-group-title {
   color: rgba(255, 255, 255, 0.6);
 }
+
+// Disabled so that it cannot be picked, but kept readable.
+::ng-deep .ant-dropdown-menu-item.ant-dropdown-menu-item-disabled.navbar-bookmark-empty {
+  max-width: 320px;
+  white-space: normal;
+  cursor: default;
+  color: rgba(0, 0, 0, 0.65);
+}
+
+::ng-deep body.night .ant-dropdown-menu-item.ant-dropdown-menu-item-disabled.navbar-bookmark-empty {
+  color: rgba(255, 255, 255, 0.65);
+}

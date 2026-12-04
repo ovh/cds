@@ -1,7 +1,7 @@
 <div class="workflow-list-lines">
   <nz-list nzBordered nzSize="small">
     @for (wf of workflows; track wf) {
-      <a nz-list-item [routerLink]="['./workflow', wf.name]">
+      <a nz-list-item [routerLink]="['../workflow', wf.name]">
         <div class="content">
           {{wf.name}}
         </div>

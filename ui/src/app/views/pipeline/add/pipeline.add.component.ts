@@ -98,7 +98,7 @@ jobs:
     }
 
     goToProject(): void {
-        this._router.navigate(['/project', this.project.key], { queryParams: { tab: 'pipelines' } });
+        this._router.navigate(['/project', this.project.key, 'legacy'], { queryParams: { tab: 'pipelines' } });
     }
 
     importPipeline() {

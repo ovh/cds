@@ -160,6 +160,55 @@
 		</nz-list-item>
 		<nz-list-empty *ngIf="!loading && totalCount === 0" [nzNoResult]="emptyList"></nz-list-empty>
 		<ng-template #emptyList>
+			<div class="first-run" *ngIf="firstRun; else searchEmpty">
+				<div class="message">
+					<h3>No workflow run in this project yet</h3>
+					<p>Workflows are written as code in the repositories of the project. Three steps lead to a first run.</p>
+				</div>
+				<nz-steps [nzCurrent]="firstRun.step" nzSize="small">
+					<nz-step nzTitle="Add a repository" nzDescription="CDS reads its commits"></nz-step>
+					<nz-step nzTitle="Add a workflow" nzDescription="A yaml file in .cds/workflows"></nz-step>
+					<nz-step nzTitle="Start a run" nzDescription="By hand, or from its hooks"></nz-step>
+				</nz-steps>
+				<div class="next" [ngSwitch]="firstRun.step">
+					<ng-container *ngSwitchCase="0">
+						<p *ngIf="!project.permissions?.writable">A project manager can add a repository to this project.</p>
+						<ng-container *ngIf="project.permissions?.writable">
+							<p *ngIf="firstRun.hasVCS">Pick one of the repositories of a VCS server linked to the project.</p>
+							<p *ngIf="!firstRun.hasVCS">A repository comes from a VCS server, and none is linked to the project yet.
+								It is linked from the advanced settings of the legacy project.</p>
+						</ng-container>
+						<div class="actions">
+							<button *ngIf="project.permissions?.writable && firstRun.hasVCS" nz-button nzType="primary"
+								(click)="openRepositoryAddDrawer()"><span nz-icon nzType="plus" aria-hidden="true"></span> Add a repository</button>
+							<a *ngIf="project.permissions?.writable && !firstRun.hasVCS" nz-button nzType="primary"
+								[routerLink]="['/project', project.key, 'legacy']" [queryParams]="{tab: 'advanced'}"><span nz-icon
+									nzType="link" aria-hidden="true"></span> Link a VCS server</a>
+							<a nz-button [routerLink]="['/project', project.key, 'explore']"><span nz-icon nzType="folder"
+									nzTheme="outline" aria-hidden="true"></span> Open Explore</a>
+						</div>
+					</ng-container>
+					<ng-container *ngSwitchCase="1">
+						<p>Commit a workflow file under <code>.cds/workflows/</code> in one of the repositories: each push is
+							analyzed, and the workflows it finds show up in Explore.</p>
+						<div class="actions">
+							<a nz-button nzType="primary" [routerLink]="['/project', project.key, 'explore']"><span nz-icon
+									nzType="folder" nzTheme="outline" aria-hidden="true"></span> Open Explore</a>
+						</div>
+					</ng-container>
+					<ng-container *ngSwitchCase="2">
+						<p>The project has workflows that never ran. Start one, or look at their definitions in Explore.</p>
+						<div class="actions">
+							<button nz-button nzType="primary" (click)="openRunStartDrawer()"><span nz-icon nzType="caret-right"
+									nzTheme="fill" aria-hidden="true"></span> Start a first run</button>
+							<a nz-button [routerLink]="['/project', project.key, 'explore']"><span nz-icon nzType="folder"
+									nzTheme="outline" aria-hidden="true"></span> Open Explore</a>
+						</div>
+					</ng-container>
+				</div>
+			</div>
+		</ng-template>
+		<ng-template #searchEmpty>
 			<nz-empty *ngIf="matchingWorkflows.length === 0" nzNotFoundContent="No result found"></nz-empty>
 			<div class="no-run" *ngIf="matchingWorkflows.length > 0">
 				<div class="message">
@@ -191,7 +240,8 @@
 	</nz-list>
 	<div *ngIf="totalCount > 0" class="footer">
 		{{totalCount}} result{{totalCount > 1 ? 's' : ''}} - sorted by
-		<nz-select [ngModel]="sort" (ngModelChange)="onSortChange($event)" nzBorderless aria-label="Sort runs">
+		<nz-select [ngModel]="sort" (ngModelChange)="onSortChange($event)" nzVariant="borderless"
+			[nzDropdownMatchSelectWidth]="false" aria-label="Sort runs">
 			<nz-option nzValue="last_modified:desc" nzLabel="last modification desc"></nz-option>
 			<nz-option nzValue="last_modified:asc" nzLabel="last modification asc"></nz-option>
 			<nz-option nzValue="started:desc" nzLabel="started desc"></nz-option>

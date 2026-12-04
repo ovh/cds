@@ -85,7 +85,7 @@ export class EnvironmentAdvancedComponent implements OnInit {
         })).pipe(finalize(() => this.loading = false))
             .subscribe(() => {
                 this._toast.success('', this._translate.instant('environment_deleted'));
-                this._router.navigate(['/project', this.project.key], { queryParams: { tab: 'environments' } });
+                this._router.navigate(['/project', this.project.key, 'legacy'], { queryParams: { tab: 'environments' } });
             });
     }
 }

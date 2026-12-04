@@ -219,7 +219,7 @@ export class PipelineShowComponent implements OnInit, OnDestroy {
                 this.initTabs();
                 this._cd.markForCheck();
             }, () => {
-                this._router.navigate(['/project', this.projectKey], { queryParams: { tab: 'pipelines' } });
+                this._router.navigate(['/project', this.projectKey, 'legacy'], { queryParams: { tab: 'pipelines' } });
             });
     }
 

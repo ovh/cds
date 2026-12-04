@@ -66,7 +66,7 @@ export class WorkflowBreadCrumbComponent implements OnInit, OnDestroy {
                 icon: 'profile',
                 iconTheme: 'outline',
                 text: this._project.name,
-                routerLink: ['/project', this._project.key],
+                routerLink: ['/project', this._project.key, 'legacy'],
                 queryParams: { tab: 'workflows' }
             });
 

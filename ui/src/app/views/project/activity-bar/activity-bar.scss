@@ -48,6 +48,7 @@
       text-align: center;
       color: common.$darkTheme_grey_6;
       border-radius: 10px;
+      pointer-events: none;
 
       :host-context(.night) & {
         background-color: common.$greyBackground;

@@ -106,7 +106,7 @@ export class ApplicationShowComponent implements OnInit, OnDestroy {
                     .subscribe(
                         () => {
                         },
-                        () => this._router.navigate(['/project', projectKey], { queryParams: { tab: 'applications' } }),
+                        () => this._router.navigate(['/project', projectKey, 'legacy'], { queryParams: { tab: 'applications' } }),
                         null
                     );
             }
@@ -136,7 +136,7 @@ export class ApplicationShowComponent implements OnInit, OnDestroy {
 
                 this._cd.markForCheck();
             }, () => {
-                this._router.navigate(['/project', this.project.key], { queryParams: { tab: 'applications' } });
+                this._router.navigate(['/project', this.project.key, 'legacy'], { queryParams: { tab: 'applications' } });
             });
     }
 

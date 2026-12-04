@@ -52,7 +52,7 @@
         }
         @if (node.context.project_integration_id && workflow.project_integrations[node.context.project_integration_id]) {
           <div class="item ellipsis">
-            <a (click)="$event.stopPropagation()" [routerLink]="['/project', project.key]"
+            <a (click)="$event.stopPropagation()" [routerLink]="['/project', project.key, 'legacy']"
               [queryParams]="{tab: 'integrations'}"
               title="{{ 'common_integration_title' | translate}}{{workflow.project_integrations[node.context.project_integration_id].name}}">
               {{workflow.project_integrations[node.context.project_integration_id].name}}

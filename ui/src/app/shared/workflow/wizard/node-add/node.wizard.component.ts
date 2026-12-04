@@ -107,7 +107,7 @@ export class WorkflowNodeAddWizardComponent implements OnInit {
   }
 
   goToProject(): void {
-    this._router.navigate(['/project', this.project.key], { queryParams: { tab: 'workflows' } });
+    this._router.navigate(['/project', this.project.key, 'legacy'], { queryParams: { tab: 'workflows' } });
   }
 
   createNode(): void {

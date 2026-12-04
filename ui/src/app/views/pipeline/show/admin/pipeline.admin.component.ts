@@ -84,7 +84,7 @@ export class PipelineAdminComponent implements OnInit {
             .subscribe(() => {
                 this._toast.success('', this._translate.instant('pipeline_deleted'));
                 this._router.navigate(
-                    ['project', this.project.key],
+                    ['project', this.project.key, 'legacy'],
                     { queryParams: { tab: 'pipelines' } }
                 );
             });

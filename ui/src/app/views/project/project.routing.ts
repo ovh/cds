@@ -9,7 +9,7 @@ import { ProjectV2RunListComponent } from '../projectv2/run-list/run-list.compon
 import { ProjectV2RunComponent } from '../projectv2/run/run.component';
 import { ProjectV2ResourcesComponent } from '../projectv2/resources/resources.component';
 import { ProjectSettingsComponent } from './settings/settings.component';
-import { ProjectExistsGuard, ProjectGuard, ProjectV2Guard } from 'app/views/project/project.guard';
+import { ProjectExistsGuard, ProjectGuard, projectHomeGuard, projectResourcesGuard, ProjectV2Guard } from 'app/views/project/project.guard';
 import { ProjectV2ExploreOverviewComponent } from '../projectv2/explore/explore-overview.component';
 import { ProjectV2RepositoryComponent } from '../projectv2/explore/repository/repository.component';
 import { ProjectV2RepositoryEntitiesComponent } from '../projectv2/explore/repository/repository-entities.component';
@@ -43,9 +43,15 @@ const projectRoutes: Routes = [
                 children: [
                     {
                         path: '',
+                        pathMatch: 'full',
+                        canActivate: [projectHomeGuard],
+                        children: []
+                    },
+                    {
+                        path: 'legacy',
                         canActivate: [ProjectExistsGuard],
                         component: ProjectShowComponent,
-                        data: { title: '{key} • Project' },
+                        data: { title: '{key} • Legacy' },
                     },
                     {
                         path: 'settings',
@@ -132,7 +138,7 @@ const projectRoutes: Routes = [
                     },
                     {
                         path: 'resources',
-                        canActivate: [ProjectV2Guard],
+                        canActivate: [ProjectV2Guard, projectResourcesGuard],
                         component: ProjectV2ResourcesComponent,
                         data: { title: '{key} • Resources' }
                     }

@@ -209,7 +209,7 @@ export class WorkflowAdminComponent implements OnInit, OnDestroy, AfterViewInit 
         }
 
         if (!this.project.permissions.writable) {
-            this._router.navigate(['/project', this.project.key], { queryParams: { tab: 'applications' } });
+            this._router.navigate(['/project', this.project.key, 'legacy'], { queryParams: { tab: 'applications' } });
         }
         this.oldName = this.workflow.name;
 

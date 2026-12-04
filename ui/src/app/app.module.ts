@@ -2,6 +2,7 @@ import { HttpClient, provideHttpClient, withInterceptorsFromDi } from '@angular/
 import { ErrorHandler, LOCALE_ID, NgModule } from '@angular/core';
 import { BrowserModule } from '@angular/platform-browser';
 import { BrowserAnimationsModule } from '@angular/platform-browser/animations';
+import { RouteReuseStrategy } from '@angular/router';
 import { TranslateLoader, TranslateModule } from '@ngx-translate/core';
 import { TranslateHttpLoader } from '@ngx-translate/http-loader';
 import { EventService } from 'app/event.service';
@@ -19,6 +20,7 @@ import { SearchComponent } from './views/search/search.component';
 import { NavbarComponent } from './views/navbar/navbar.component';
 import { HomeComponent } from './views/home/home.component';
 import { SearchBarComponent } from './views/search/search-bar.component';
+import { AppRouteReuseStrategy } from './app-route-reuse.strategy';
 
 export let errorFactory = () => {
     if ((<any>window).cds_sentry_url) {
@@ -87,6 +89,7 @@ export class CDSStorageEngine implements StorageEngine {
         { provide: ErrorHandler, useFactory: errorFactory },
         { provide: LOCALE_ID, useValue: 'en' },
         { provide: STORAGE_ENGINE, useClass: CDSStorageEngine },
+        { provide: RouteReuseStrategy, useClass: AppRouteReuseStrategy },
         provideHttpClient(withInterceptorsFromDi())
     ],
     bootstrap: [AppComponent]

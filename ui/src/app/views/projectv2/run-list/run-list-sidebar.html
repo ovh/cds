@@ -11,6 +11,22 @@
 		</li>
 	</ul>
 
+	<!-- Section: Bookmarks -->
+	@if (bookmarks.length > 0) {
+		<div class="filter-section-title">Bookmarks</div>
+		<div class="filter-list">
+			@for (b of bookmarks; track b.id) {
+				<div class="filter-item" [class.filter-item-active]="isFilterActive(b.params)">
+					<a [title]="b.path" [routerLink]="['/project', project.key, 'run']" [queryParams]="b.params"
+					   class="filter-link" [class.filter-item-selected]="isFilterActive(b.params)">
+						{{ b.label }}
+					</a>
+					<app-favorite-button type="workflow" [id]="b.id"></app-favorite-button>
+				</div>
+			}
+		</div>
+	}
+
 	<!-- Section: Shared project filters -->
 	@if (sharedFilters && sharedFilters.length > 0) {
 		<div class="filter-section-title">Project filters</div>
@@ -18,7 +34,7 @@
 			@for (f of sharedFilters; track f.name) {
 				<div cdkDrag class="filter-item" [class.draggable]="canManage"
 					 [class.filter-item-active]="isFilterActive(f.params)">
-					<a [title]="f.name" [routerLink]="['/project', project.key, 'run']" [queryParams]="f.params" 
+					<a [title]="f.name" [routerLink]="['/project', project.key, 'run']" [queryParams]="f.params"
 					   class="filter-link" [class.filter-item-selected]="isFilterActive(f.params)">
 						{{ f.name }}
 					</a>

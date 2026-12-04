@@ -5,7 +5,7 @@
       <span nz-icon nzType="profile" nzTheme="outline"></span>
       @if (application || pipeline || action || workflow || environment) {
         <a class="section"
-          [routerLink]="['/project', project.key]" [queryParams]="getProjectQueryParams()">
+          [routerLink]="['/project', project.key, 'legacy']" [queryParams]="getProjectQueryParams()">
           {{ project?.name}}
         </a>
       }

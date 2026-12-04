@@ -398,6 +398,13 @@ While the run itself is being read, the frame of the view is drawn rather than a
 graph it will hold is left as it was when coming from another run. A spinner only fades in if the wait
 lasts, so a run that arrives quickly never shows one.
 
+### 10.1 Run Actions
+
+- **Start new run** is offered whatever the state of the run, prefilled with its workflow, repository
+  and refs, so that another run can be started without waiting for this one or going back to the list.
+- **Delete** removes the run after a confirmation and goes back to the runs of its workflow. The
+  warning given when a run is deleted elsewhere is not repeated for a deletion asked for here.
+
 ---
 
 ## 11 — Live Updates
