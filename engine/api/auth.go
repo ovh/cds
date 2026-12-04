@@ -118,7 +118,7 @@ func (api *API) postAuthSigninHandler() service.Handler {
 		// Extract and validate signin state
 		switch x := authDriver.GetDriver().(type) {
 		case sdk.DriverWithSigninStateToken:
-			if err := x.CheckSigninStateToken(req); err != nil {
+			if _, err := x.CheckSigninStateToken(req); err != nil {
 				return err
 			}
 		}

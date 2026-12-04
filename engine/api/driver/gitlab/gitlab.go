@@ -55,11 +55,11 @@ func (g gitlabDriver) CheckSigninRequest(req sdk.AuthConsumerSigninRequest) erro
 	return nil
 }
 
-func (g gitlabDriver) CheckSigninStateToken(req sdk.AuthConsumerSigninRequest) error {
+func (g gitlabDriver) CheckSigninStateToken(req sdk.AuthConsumerSigninRequest) (sdk.AuthSigninConsumerToken, error) {
 	// Check if state is given and if its valid
 	state, err := req.StringE("state")
 	if err != nil {
-		return sdk.NewErrorFrom(sdk.ErrWrongRequest, "missing state value")
+		return sdk.AuthSigninConsumerToken{}, sdk.NewErrorFrom(sdk.ErrWrongRequest, "missing state value")
 	}
 	return authentication.CheckDefaultSigninStateToken(state)
 }

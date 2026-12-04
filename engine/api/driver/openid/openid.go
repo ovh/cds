@@ -74,11 +74,11 @@ func (d openIDDriver) CheckSigninRequest(req sdk.AuthConsumerSigninRequest) erro
 	return nil
 }
 
-func (d openIDDriver) CheckSigninStateToken(req sdk.AuthConsumerSigninRequest) error {
+func (d openIDDriver) CheckSigninStateToken(req sdk.AuthConsumerSigninRequest) (sdk.AuthSigninConsumerToken, error) {
 	// Check if state is given and if its valid
 	state, err := req.StringE("state")
 	if err != nil || state == "" {
-		return sdk.NewErrorFrom(sdk.ErrWrongRequest, "missing or invalid state value")
+		return sdk.AuthSigninConsumerToken{}, sdk.NewErrorFrom(sdk.ErrWrongRequest, "missing or invalid state value")
 	}
 
 	return authentication.CheckDefaultSigninStateToken(state)
