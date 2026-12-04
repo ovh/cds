@@ -16,6 +16,7 @@ VERSION := $(if ${CDS_VERSION},${CDS_VERSION},snapshot)
 
 FORGEJO_USER := $(if ${FORGEJO_USER},${FORGEJO_USER},gituser)
 FORGEJO_USER_FORK := $(if ${FORGEJO_USER_FORK},${FORGEJO_USER_FORK},gituserfork)
+FORGEJO_USER_VCS := $(if ${FORGEJO_USER_VCS},${FORGEJO_USER_VCS},gitvcsuser)
 FORGEJO_PASSWORD := $(if ${FORGEJO_PASSWORD},${FORGEJO_PASSWORD},gitpassword)
 FORGEJO_DOMAIN := $(if ${FORGEJO_DOMAIN},${FORGEJO_DOMAIN},localhost)
 FORGEJO_SSH_PORT := $(if ${FORGEJO_SSH_PORT},${FORGEJO_SSH_PORT},2222)
@@ -48,15 +49,27 @@ minio_reset_bucket:
 		mc mb myminio/cds-it || true \
 		"
 
+# Forgejo signs the commits created through its API with its own key, which CDS knows from
+# forgejo_signing_key_toml; initial commits stay unsigned, merges follow the Forgejo defaults.
+# GNUPGHOME is shared by the git and gpg calls of Forgejo, which do not run with the same HOME.
+FORGEJO_GIT_HOME = /data/gitea/home
+FORGEJO_SIGNING_EMAIL = forgejo@noreply.localhost
+
 forgejo_start:
 	@if [ -z "$(FORGEJO_CONTAINER_ID)" ]; then \
-  		docker run -d -p 3000:3000 -p ${FORGEJO_SSH_PORT}:${FORGEJO_SSH_PORT} -e INSTALL_LOCK=true -e SSH_PORT=${FORGEJO_SSH_PORT} -e FORGEJO__server__SSH_DOMAIN=$(FORGEJO_DOMAIN) -e FORGEJO__webhook__ALLOWED_HOST_LIST=* --name forgejo codeberg.org/forgejo/forgejo:$(FORGEJO_VERSION); \
+  		docker run -d -p 3000:3000 -p ${FORGEJO_SSH_PORT}:${FORGEJO_SSH_PORT} -e INSTALL_LOCK=true -e SSH_PORT=${FORGEJO_SSH_PORT} -e FORGEJO__server__SSH_DOMAIN=$(FORGEJO_DOMAIN) -e FORGEJO__webhook__ALLOWED_HOST_LIST=* -e FORGEJO__repository_0X2E_signing__INITIAL_COMMIT=never -e FORGEJO__repository_0X2E_signing__CRUD_ACTIONS=always -e GNUPGHOME=$(FORGEJO_GIT_HOME)/.gnupg --name forgejo codeberg.org/forgejo/forgejo:$(FORGEJO_VERSION); \
   		echo "Starting forgejo..."; \
   		sleep 5; \
   		docker exec forgejo su-exec git /app/gitea/forgejo-cli admin user create --username $(FORGEJO_USER) --password $(FORGEJO_PASSWORD) --email $(FORGEJO_USER)@gforgejo.eu --config /data/gitea/conf/app.ini; \
 		docker exec forgejo su-exec git /app/gitea/forgejo-cli admin user create --username $(FORGEJO_USER_FORK) --password $(FORGEJO_PASSWORD) --email $(FORGEJO_USER_FORK)@gitea.eu --must-change-password=false --config /data/gitea/conf/app.ini; \
+		docker exec forgejo su-exec git /app/gitea/forgejo-cli admin user create --username $(FORGEJO_USER_VCS) --password $(FORGEJO_PASSWORD) --email $(FORGEJO_USER_VCS)@gforgejo.eu --must-change-password=false --config /data/gitea/conf/app.ini; \
+		docker exec -u git -e HOME=$(FORGEJO_GIT_HOME) forgejo sh -c 'mkdir -p -m 700 "$$GNUPGHOME" && gpg --batch --pinentry-mode loopback --passphrase "" --quick-gen-key "Forgejo <$(FORGEJO_SIGNING_EMAIL)>" rsa3072 sign never && git config --global user.signingkey $$(gpg --list-keys --with-colons | awk -F: "/^fpr/{print \$$10; exit}") && git config --global user.name Forgejo && git config --global user.email $(FORGEJO_SIGNING_EMAIL) && git config --global commit.gpgsign true'; \
 		echo "Forgejo started"; \
   	fi
+
+# Print the API configuration declaring the Forgejo signing key for my_vcs_server, the VCS of the e2e projects
+forgejo_signing_key_toml:
+	@docker exec -u git -e HOME=$(FORGEJO_GIT_HOME) forgejo sh -c 'printf "[[api.vcs.gpgKeys.my_vcs_server]]\n  id = \"%s\"\n  publicKey = \"\"\"\n%s\n\"\"\"\n" "$$(gpg --list-keys --with-colons | awk -F: "/^pub/{print \$$5; exit}")" "$$(gpg --armor --export $(FORGEJO_SIGNING_EMAIL))"'
 
 test-docker-compose:
 	(cd ../tools/smtpmock/ && docker build -t smtpmock . && docker run -d -p 2023:2023 -p 2024:2024 smtpmock) && \
