@@ -168,11 +168,43 @@ hatcheries:
 	require.Nil(t, jobRunDB.Ended)
 	events.waitFor(t, jobRun.ID, sdk.EventRunJobEnqueued)
 
+	// Take and release because the hatchery's infrastructure did not answer: back to the queue, without counting as a failed attempt
+	req = assets.NewJWTAuthentifiedRequest(t, jwt, "POST", uri, nil)
+	w = httptest.NewRecorder()
+	api.Router.Mux.ServeHTTP(w, req)
+	require.Equal(t, 200, w.Code)
+
+	reqRelease = assets.NewJWTAuthentifiedRequest(t, jwt, "DELETE", uriRelease+"?unavailable=true", nil)
+	wRelease = httptest.NewRecorder()
+	api.Router.Mux.ServeHTTP(wRelease, reqRelease)
+	require.Equal(t, 204, wRelease.Code)
+
+	jobRunDB, err = workflow_v2.LoadRunJobByRunIDAndID(ctx, db, wr.ID, jobRun.ID)
+	require.NoError(t, err)
+	require.Equal(t, sdk.V2WorkflowRunJobStatusWaiting, jobRunDB.Status)
+	require.Nil(t, jobRunDB.Ended)
+
 	// Take and release again: the last allowed attempt fails the job for good
 	req = assets.NewJWTAuthentifiedRequest(t, jwt, "POST", uri, nil)
 	w = httptest.NewRecorder()
 	api.Router.Mux.ServeHTTP(w, req)
 	require.Equal(t, 200, w.Code)
+
+	// A worker that started late took the job: the hatchery can no longer release it
+	jobRunDB, err = workflow_v2.LoadRunJobByRunIDAndID(ctx, db, wr.ID, jobRun.ID)
+	require.NoError(t, err)
+	jobRunDB.Status = sdk.V2WorkflowRunJobStatusBuilding
+	require.NoError(t, workflow_v2.UpdateJobRun(ctx, db, jobRunDB))
+	reqRelease = assets.NewJWTAuthentifiedRequest(t, jwt, "DELETE", uriRelease, nil)
+	wRelease = httptest.NewRecorder()
+	api.Router.Mux.ServeHTTP(wRelease, reqRelease)
+	require.Equal(t, 403, wRelease.Code)
+	jobRunDB, err = workflow_v2.LoadRunJobByRunIDAndID(ctx, db, wr.ID, jobRun.ID)
+	require.NoError(t, err)
+	require.Equal(t, sdk.V2WorkflowRunJobStatusBuilding, jobRunDB.Status)
+	require.Equal(t, hatch.Name, jobRunDB.HatcheryName)
+	jobRunDB.Status = sdk.V2WorkflowRunJobStatusScheduling
+	require.NoError(t, workflow_v2.UpdateJobRun(ctx, db, jobRunDB))
 
 	reqRelease = assets.NewJWTAuthentifiedRequest(t, jwt, "DELETE", uriRelease, nil)
 	wRelease = httptest.NewRecorder()
@@ -186,7 +218,7 @@ hatcheries:
 	require.NotNil(t, jobRunDB.Scheduled)
 	require.NotNil(t, jobRunDB.Ended)
 	events.waitFor(t, jobRun.ID, sdk.EventRunJobEnded)
-	require.Equal(t, 1, events.count(jobRun.ID, sdk.EventRunJobEnqueued))
+	require.Eventually(t, func() bool { return events.count(jobRun.ID, sdk.EventRunJobEnqueued) == 2 }, 10*time.Second, 50*time.Millisecond)
 }
 
 func TestPostJobResultHandler(t *testing.T) {

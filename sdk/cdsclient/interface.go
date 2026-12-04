@@ -244,7 +244,7 @@ type HatcheryServiceClient interface {
 	GetWorkerModel(ctx context.Context, projKey string, vcsIdentifier string, repoIdentifier string, workerModelName string, mods ...RequestModifier) (*sdk.V2WorkerModel, error)
 	V2HatcheryTakeJob(ctx context.Context, regionName string, jobRunID string) (*sdk.V2WorkflowRunJob, error)
 
-	V2HatcheryReleaseJob(ctx context.Context, regionName string, jobRunID string) error
+	V2HatcheryReleaseJob(ctx context.Context, regionName string, jobRunID string, mods ...RequestModifier) error
 	EntityGet(ctx context.Context, projKey string, vcsIdentifier string, repoIdentifier string, entityType string, entityName string, mods ...RequestModifier) (*sdk.Entity, error)
 	V2QueueClient
 	V2WorkerList(ctx context.Context) ([]sdk.V2Worker, error)

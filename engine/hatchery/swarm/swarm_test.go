@@ -426,7 +426,8 @@ func TestHatcherySwarm_SpawnMaxContainerReached(t *testing.T) {
 		WorkerName: "swarmy-workerReached",
 	})
 	assert.Error(t, err)
-	require.Contains(t, "unable to found suitable docker engine", err.Error())
+	require.Contains(t, err.Error(), "unable to found suitable docker engine")
+	require.Equal(t, "no docker engine available", sdk.ExtractHTTPError(err).Error())
 	require.True(t, gock.IsDone())
 }
 
@@ -549,6 +550,7 @@ func TestHatcherySwarm_CanAllocateResourcesClientError(t *testing.T) {
 	assert.False(t, can)
 	require.Error(t, err)
 	assert.True(t, gock.IsDone())
+	require.True(t, h.dockerClients["default"].available(), "an engine that answers with an error is not paused")
 }
 
 func TestHatcherySwarm_RefreshDrainedEngines(t *testing.T) {

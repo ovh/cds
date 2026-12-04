@@ -2943,17 +2943,22 @@ func (mr *MockHatcheryServiceClientMockRecorder) V2HatcheryJobResources(ctx, reg
 }
 
 // V2HatcheryReleaseJob mocks base method.
-func (m *MockHatcheryServiceClient) V2HatcheryReleaseJob(ctx context.Context, regionName, jobRunID string) error {
+func (m *MockHatcheryServiceClient) V2HatcheryReleaseJob(ctx context.Context, regionName, jobRunID string, mods ...cdsclient.RequestModifier) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "V2HatcheryReleaseJob", ctx, regionName, jobRunID)
+	varargs := []any{ctx, regionName, jobRunID}
+	for _, a := range mods {
+		varargs = append(varargs, a)
+	}
+	ret := m.ctrl.Call(m, "V2HatcheryReleaseJob", varargs...)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // V2HatcheryReleaseJob indicates an expected call of V2HatcheryReleaseJob.
-func (mr *MockHatcheryServiceClientMockRecorder) V2HatcheryReleaseJob(ctx, regionName, jobRunID any) *gomock.Call {
+func (mr *MockHatcheryServiceClientMockRecorder) V2HatcheryReleaseJob(ctx, regionName, jobRunID any, mods ...any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "V2HatcheryReleaseJob", reflect.TypeOf((*MockHatcheryServiceClient)(nil).V2HatcheryReleaseJob), ctx, regionName, jobRunID)
+	varargs := append([]any{ctx, regionName, jobRunID}, mods...)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "V2HatcheryReleaseJob", reflect.TypeOf((*MockHatcheryServiceClient)(nil).V2HatcheryReleaseJob), varargs...)
 }
 
 // V2HatcheryTakeJob mocks base method.

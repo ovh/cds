@@ -76,10 +76,13 @@ func (h *HatcherySwarm) Status(ctx context.Context) *sdk.MonitoringStatus {
 		maxWorkerDisplay = "unlimited"
 	}
 	m.AddLine(sdk.MonitoringStatusLine{Component: "Workers", Value: fmt.Sprintf("%d/%s", len(ws), maxWorkerDisplay), Status: sdk.MonitoringStatusOK})
-	var nbErrorImageList, nbErrorGetContainers, nbDrained int
+	var nbErrorImageList, nbErrorGetContainers, nbDrained, nbPaused int
 	for dockerName, dockerClient := range h.dockerClients {
 		if dockerClient.drained.Load() {
 			nbDrained++
+		}
+		if dockerClient.paused() {
+			nbPaused++
 		}
 		//Check images
 		status := sdk.MonitoringStatusOK
@@ -116,6 +119,12 @@ func (h *HatcherySwarm) Status(ctx context.Context) *sdk.MonitoringStatus {
 	m.AddLine(sdk.MonitoringStatusLine{Component: "DockerEngines.GetContainers", Value: fmt.Sprintf("%d/%d", nbErrorGetContainers, len(h.dockerClients)), Status: status})
 
 	m.AddLine(sdk.MonitoringStatusLine{Component: "DockerEngines.Drained", Value: fmt.Sprintf("%d/%d", nbDrained, len(h.dockerClients)), Status: sdk.MonitoringStatusOK})
+
+	status = sdk.MonitoringStatusOK
+	if nbPaused > 0 {
+		status = sdk.MonitoringStatusWarn
+	}
+	m.AddLine(sdk.MonitoringStatusLine{Component: "DockerEngines.Paused", Value: fmt.Sprintf("%d/%d", nbPaused, len(h.dockerClients)), Status: status})
 
 	return m
 }

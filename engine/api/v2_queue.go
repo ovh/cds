@@ -726,6 +726,10 @@ func (api *API) deleteHatcheryReleaseJobRunHandler() ([]service.RbacChecker, ser
 			if jobRun.Region != regionName || jobRun.HatcheryName != hatch.Name {
 				return sdk.NewErrorFrom(sdk.ErrInvalidData, "unknown job %s on region %s taken by hatchery %s", jobRun.ID, regionName, hatch.Name)
 			}
+			// A worker the hatchery reported as failed may have started late and taken the job
+			if jobRun.Status != sdk.V2WorkflowRunJobStatusScheduling {
+				return sdk.NewErrorFrom(sdk.ErrForbidden, "unable to release job %s, current status %s", jobRun.ID, jobRun.Status)
+			}
 
 			service.TrackActionMetadataFromFields(w, jobRun)
 
@@ -749,19 +753,25 @@ func (api *API) deleteHatcheryReleaseJobRunHandler() ([]service.RbacChecker, ser
 			}
 			defer tx.Rollback() // nolint
 
-			nbHatcheryStopWarning++
+			// A hatchery whose infrastructure did not answer gives the job back without it counting as a failed attempt
+			unavailable := service.FormBool(req, "unavailable")
+			message := hatch.Name + " could not start a worker as its infrastructure did not answer, the job " + jobRun.JobID + " goes back to the queue"
+			if !unavailable {
+				nbHatcheryStopWarning++
+				message = hatch.Name + " stops working on the job " + jobRun.JobID
+			}
 			info := sdk.V2WorkflowRunJobInfo{
 				WorkflowRunID:    jobRun.WorkflowRunID,
 				IssuedAt:         time.Now(),
 				Level:            sdk.WorkflowRunInfoLevelWarning,
-				Message:          hatch.Name + " stops working on the job " + jobRun.JobID,
+				Message:          message,
 				WorkflowRunJobID: jobRun.ID,
 			}
 			if err := workflow_v2.InsertRunJobInfo(ctx, tx, &info); err != nil {
 				return err
 			}
 
-			if nbHatcheryStopWarning >= api.Config.WorkflowV2.JobSchedulingMaxErrors {
+			if !unavailable && nbHatcheryStopWarning >= api.Config.WorkflowV2.JobSchedulingMaxErrors {
 				// The job fails while being scheduled: it keeps the date of its last scheduling and ends now
 				now := time.Now()
 				jobRun.Status = sdk.V2WorkflowRunJobStatusFail

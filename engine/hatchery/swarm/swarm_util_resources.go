@@ -72,7 +72,7 @@ func (h *HatcherySwarm) ResourceCapacity(ctx context.Context) (hatchery.Resource
 	var c hatchery.ResourceCapacity
 	var running int
 	for _, dockerClient := range h.dockerClients {
-		if dockerClient.drained.Load() {
+		if !dockerClient.available() {
 			continue
 		}
 		cs, err := h.getContainers(ctx, dockerClient, container.ListOptions{All: true})

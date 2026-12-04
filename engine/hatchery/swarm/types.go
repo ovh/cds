@@ -65,6 +65,7 @@ type dockerClient struct {
 	name          string
 	// drained is refreshed from the engine labels, see EngineLabelDrain
 	drained atomic.Bool
+	pause   enginePause
 }
 
 // DockerEngineConfiguration is a configuration to be able to connect to a docker engine
