@@ -124,6 +124,19 @@ func (e *EntityWithObject) Interpolate(ctx context.Context) error {
 		if err != nil {
 			return WrapError(err, "unable to marshal openstack spec")
 		}
+	case WorkerModelTypeVM:
+		var vmSpec V2WorkerModelVMSpec
+		if err := json.Unmarshal(e.Model.Spec, &vmSpec); err != nil {
+			return WrapError(err, "unable to unmarshal vm spec")
+		}
+		vmSpec.Image, err = ap.InterpolateToString(ctx, vmSpec.Image)
+		if err != nil {
+			return WithStack(err)
+		}
+		e.Model.Spec, err = json.Marshal(vmSpec)
+		if err != nil {
+			return WrapError(err, "unable to marshal vm spec")
+		}
 	}
 	return nil
 }

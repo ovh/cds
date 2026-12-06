@@ -10,14 +10,15 @@ const (
 	WorkerModelTypeOpenstack = "openstack"
 	WorkerModelTypeDocker    = "docker"
 	WorkerModelTypeVSphere   = "vsphere"
+	WorkerModelTypeVM        = "vm"
 )
 
 type V2WorkerModel struct {
 	Name        string          `json:"name" cli:"name" jsonschema:"minLength=1,example=my-worker-model" jsonschema_extras:"order=1" jsonschema_description:"Name of the worker model"`
 	Description string          `json:"description,omitempty" jsonschema:"example=Worker model for building Go applications" jsonschema_extras:"order=2" jsonschema_description:"Description of the worker model"`
 	OSArch      string          `json:"osarch" jsonschema:"example=linux/amd64" jsonschema_extras:"order=3" jsonschema_description:"OS/Arch of the worker model"`
-	Type        string          `json:"type" cli:"type" jsonschema:"enum=docker,enum=openstack,enum=vsphere,example=docker" jsonschema_extras:"order=4" jsonschema_description:"Type of worker model: docker, openstack, vsphere"`
-	Spec        json.RawMessage `json:"spec" jsonschema_allof_type:"type=docker:#/$defs/V2WorkerModelDockerSpec,type=openstack:#/$defs/V2WorkerModelOpenstackSpec,type=vsphere:#/$defs/V2WorkerModelVSphereSpec" jsonschema_extras:"order=5" jsonschema_description:"Specification of the worker model"`
+	Type        string          `json:"type" cli:"type" jsonschema:"enum=docker,enum=openstack,enum=vsphere,enum=vm,example=docker" jsonschema_extras:"order=4" jsonschema_description:"Type of worker model: docker, openstack, vsphere, vm"`
+	Spec        json.RawMessage `json:"spec" jsonschema_allof_type:"type=docker:#/$defs/V2WorkerModelDockerSpec,type=openstack:#/$defs/V2WorkerModelOpenstackSpec,type=vsphere:#/$defs/V2WorkerModelVSphereSpec,type=vm:#/$defs/V2WorkerModelVMSpec" jsonschema_extras:"order=5" jsonschema_description:"Specification of the worker model"`
 }
 
 type V2WorkerModelDockerSpec struct {
@@ -37,6 +38,13 @@ type V2WorkerModelVSphereSpec struct {
 	Flavor   string `json:"flavor,omitempty" jsonschema:"example=large" jsonschema_description:"Flavor to use for CPU/RAM sizing"`
 	Username string `json:"username,omitempty" jsonschema:"example=admin" jsonschema_description:"Username to connect to the VM"`
 	Password string `json:"password,omitempty" jsonschema:"example=${{ secrets.VSPHERE_PASSWORD }}" jsonschema_description:"Username password to connect to the VM"`
+}
+
+// V2WorkerModelVMSpec describes a virtual machine booted from an image of the
+// hatchery hosts. The OS of the VM is the osarch of the worker model.
+type V2WorkerModelVMSpec struct {
+	Image  string `json:"image" jsonschema:"minLength=1,example=ghcr.io/cirruslabs/macos-tahoe-xcode:latest" jsonschema_extras:"order=1" jsonschema_description:"Image of the VM, as the hatchery hosts know it"`
+	Flavor string `json:"flavor,omitempty" jsonschema:"example=macos-m" jsonschema_extras:"order=2" jsonschema_description:"Default flavor (CPU, memory) among those of the hatchery, overridden by runs-on.flavor"`
 }
 
 func (wm V2WorkerModel) GetName() string {
