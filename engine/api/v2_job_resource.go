@@ -249,29 +249,23 @@ func (api *API) getJobResourcesRankingHandler() ([]service.RbacChecker, service.
 			// Rounded so that nearby requests share one cache entry.
 			since = since.Truncate(jobResourceRankingCacheDuration)
 			until = until.Truncate(jobResourceRankingCacheDuration).Add(jobResourceRankingCacheDuration)
-			f := workflow_v2.JobResourceAggregateFilters{
-				Since:              since,
-				Until:              until,
-				Limit:              limit,
-				SortByMemory:       req.URL.Query().Get("waste") == "memory",
-				WithoutMemoryRatio: true,
-			}
+			byMemory := req.URL.Query().Get("waste") == "memory"
 			period := []string{strconv.FormatInt(since.Unix(), 10), strconv.FormatInt(until.Unix(), 10)}
 
 			// The totals do not depend on what the ranking is sorted on.
 			summary, err := cachedFor(ctx, api.Cache, cache.Key(append([]string{"job_resource", "totals"}, period...)...), jobResourceRankingCacheDuration,
 				func() (sdk.V2JobResourceSummary, error) {
 					return readJobResourcesForRanking(ctx, api, func(tx gorp.SqlExecutor) (sdk.V2JobResourceSummary, error) {
-						return workflow_v2.SumJobResourceReports(ctx, tx, f)
+						return workflow_v2.SumJobResourceReports(ctx, tx, since, until)
 					})
 				})
 			if err != nil {
 				return err
 			}
-			res, err := cachedFor(ctx, api.Cache, cache.Key(append([]string{"job_resource", "ranking"}, append(period, strconv.Itoa(limit), strconv.FormatBool(f.SortByMemory))...)...), jobResourceRankingCacheDuration,
+			res, err := cachedFor(ctx, api.Cache, cache.Key(append([]string{"job_resource", "ranking"}, append(period, strconv.Itoa(limit), strconv.FormatBool(byMemory))...)...), jobResourceRankingCacheDuration,
 				func() (sdk.V2JobResourceProjectReport, error) {
 					return readJobResourcesForRanking(ctx, api, func(tx gorp.SqlExecutor) (sdk.V2JobResourceProjectReport, error) {
-						jobs, pairs, err := workflow_v2.AggregateJobResourceReports(ctx, tx, f)
+						jobs, pairs, err := workflow_v2.RankJobResources(ctx, tx, since, until, limit, byMemory)
 						return sdk.V2JobResourceProjectReport{Jobs: jobs, Truncated: max(0, pairs-int64(len(jobs)))}, err
 					})
 				})
