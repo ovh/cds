@@ -9,7 +9,7 @@ endef
 
 MINIO_CONTAINER_ID = $(shell docker ps -f name=minio1 -q)
 FORGEJO_CONTAINER_ID = $(shell docker ps -f name=forgejo -q)
-FORGEJO_VERSION = 14
+FORGEJO_VERSION = 17
 
 UNAME_S := $(shell uname -s| tr A-Z a-z)
 VERSION := $(if ${CDS_VERSION},${CDS_VERSION},snapshot)
