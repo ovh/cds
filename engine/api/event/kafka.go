@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Shopify/sarama"
+	"github.com/IBM/sarama"
 	"github.com/ovh/cds/sdk/event"
 	cdslog "github.com/ovh/cds/sdk/log"
 	"github.com/pkg/errors"
@@ -71,7 +71,7 @@ func (c *KafkaClient) initProducer() error {
 		config.Net.SASL.Password = c.options.Password
 	}
 	if c.options.Version == "" {
-		config.Version = sarama.V0_10_2_0
+		config.Version = sarama.V3_9_1_0
 	}
 
 	config.ClientID = c.options.ClientID

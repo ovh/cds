@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Shopify/sarama"
+	"github.com/IBM/sarama"
 	"github.com/ovh/cds/engine/elasticsearch/mock_elasticsearch"
 	"github.com/ovh/cds/engine/test"
 	"github.com/ovh/cds/engine/test/config"

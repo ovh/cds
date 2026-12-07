@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"strings"
 
-	"github.com/Shopify/sarama"
+	"github.com/IBM/sarama"
 	"github.com/rockbears/log"
 
 	"github.com/ovh/cds/sdk"
@@ -86,7 +86,7 @@ func ConsumeKafka(ctx context.Context, goroutines *sdk.GoRoutines, kafkaConfig K
 		}
 		config.Version = kafkaVersion
 	} else {
-		config.Version = sarama.V0_10_2_0
+		config.Version = sarama.V3_9_1_0
 	}
 
 	log.Info(ctx, "creating consumer group %q", kafkaConfig.ConsumerGroup)

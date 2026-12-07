@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Shopify/sarama"
+	"github.com/IBM/sarama"
 	"github.com/fsamin/go-dump"
 	"github.com/pkg/errors"
 	"github.com/rockbears/log"
@@ -79,7 +79,7 @@ func (s *Service) startKafkaHook(ctx context.Context, t *sdk.Task) error {
 		}
 		config.Version = kafkaVersion
 	} else {
-		config.Version = sarama.V0_10_2_0
+		config.Version = sarama.V3_9_1_0
 	}
 
 	var group = fmt.Sprintf("%s.%s", config.Net.SASL.User, t.UUID)
