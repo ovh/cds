@@ -35,6 +35,13 @@ type Plugin interface {
 
 // StartPlugin starts a plugin, returns stdoutPipe, stderrPipe and socketName
 func StartPlugin(ctx context.Context, pluginName string, workdir, cmd string, args []string, env []string) (io.Reader, string, error) {
+	// The plugin listens on a socket in this directory and fails if it is
+	// missing: on macOS it is Library/Caches under HOME_CDS_PLUGINS, which a v2
+	// worker sets to its basedir.
+	if err := os.MkdirAll(userCacheDir(), 0700); err != nil {
+		return nil, "", fmt.Errorf("plugin:%s unable to create its socket directory: %v", pluginName, err)
+	}
+
 	c := exec.CommandContext(ctx, cmd, args...)
 	c.Dir = workdir
 	c.Env = env
