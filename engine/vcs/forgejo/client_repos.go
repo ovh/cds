@@ -25,7 +25,8 @@ func (f *forgejoClient) Repos(ctx context.Context) ([]sdk.VCSRepo, error) {
 // containing owner and the names containing name. Exact matches come first, then prefix ones, then the others.
 func (f *forgejoClient) SearchRepos(ctx context.Context, query string) ([]sdk.VCSRepo, error) {
 	query = strings.ToLower(query)
-	var repos []sdk.VCSRepo
+	// Never nil: no result is sent as [], not null
+	repos := []sdk.VCSRepo{}
 	if strings.Contains(query, "/") {
 		var err error
 		if repos, err = f.searchRepos(ctx, query); err != nil {

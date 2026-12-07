@@ -97,12 +97,14 @@ func TestSearchRepos(t *testing.T) {
 		{query: "cds", queries: []string{"cds", "cds/"}, want: []string{"ovh/cds", "cds-team/tools", "sgu/cds-secu", "ovh/old-cds"}},
 		{query: "ovh/c", queries: []string{"ovh/c"}, want: []string{"ovh/cds", "xovh/abc"}},
 		{query: "unknown", queries: []string{"unknown", "unknown/"}, want: nil},
+		{query: "unknown/x", queries: []string{"unknown/x"}, want: nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.query, func(t *testing.T) {
 			queries = nil
 			repos, err := client.SearchRepos(context.TODO(), tt.query)
 			require.NoError(t, err)
+			require.NotNil(t, repos)
 			var got []string
 			for _, r := range repos {
 				got = append(got, r.Fullname)
