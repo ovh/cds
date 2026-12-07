@@ -62,6 +62,7 @@ func getKafkaConfig(cfg sdk.IntegrationConfig) event.KafkaConfig {
 		Enabled:         true,
 		BrokerAddresses: cfg["broker url"].Value,
 		Topic:           cfg["topic"].Value,
+		Version:         cfg["version"].Value,
 		MaxMessageByte:  10000000,
 	}
 

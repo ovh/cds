@@ -100,4 +100,4 @@ public_configurations:
 
 ### Kafka Version
 
-If the attribute version could be not defined, default value is `0.10.0.1`
+If the attribute version is not defined, the default value is `3.9.1`. This default works with Kafka 4 brokers, which require at least `2.1`. Brokers older than `0.11` are not supported.
