@@ -117,17 +117,6 @@ func createGRPCPluginSocket(ctx context.Context, pluginType string, pluginName s
 		}
 	}
 
-	// Manage PATH
-	if v, has := env["PATH"]; has {
-		existingPath := mWorkerEnvs["PATH"]
-		existingPathList := filepath.SplitList(existingPath)
-		newPath := v
-		newPathList := filepath.SplitList(newPath)
-		newPathList = append(newPathList, existingPathList...)
-		newPathList = sdk.Unique(newPathList)
-		mWorkerEnvs["PATH"] = strings.Join(newPathList, string(filepath.ListSeparator))
-	}
-
 	var envs []string
 	for k, v := range mWorkerEnvs {
 		envs = append(envs, fmt.Sprintf("%s=%s", k, v))
@@ -140,13 +129,8 @@ func createGRPCPluginSocket(ctx context.Context, pluginType string, pluginName s
 		return nil, nil, sdk.WrapError(err, "unable to get current executable path")
 	}
 
-	log.Debug(ctx, "runScriptAction> Worker binary path: %s", path.Dir(workerpath))
-	for i := range envs {
-		if strings.HasPrefix(envs[i], "PATH=") {
-			envs[i] = fmt.Sprintf("%s:%s", envs[i], path.Dir(workerpath))
-			break
-		}
-	}
+	log.Debug(ctx, "runScriptAction> Worker binary path: %s", filepath.Dir(workerpath))
+	envs = workerruntime.MergePath(envs, filepath.SplitList(env["PATH"]), []string{filepath.Dir(workerpath)})
 
 	if c.StdPipe, c.Socket, errstart = grpcplugin.StartPlugin(ctx, pluginName, dir, cmd, args, envs); errstart != nil {
 		return nil, nil, sdk.WrapError(errstart, "plugin:%s unable to start GRPC plugin... Aborting", pluginName)
