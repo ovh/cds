@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-gorp/gorp"
@@ -82,6 +83,41 @@ func GetReposForProjectVCSServer(ctx context.Context, db gorp.SqlExecutor, store
 	}
 
 	return repos, nil
+}
+
+// SearchReposForProjectVCSServer returns the repositories matching query, case ignored. Forgejo searches server side
+// since its listing is capped; other vcs filter their cached listing on the fullname.
+func SearchReposForProjectVCSServer(ctx context.Context, db gorp.SqlExecutor, store cache.Store, proj sdk.Project, vcsServerName, query string, opts Options) ([]sdk.VCSRepo, error) {
+	vcsProject, err := vcs.LoadVCSByProject(ctx, db, proj.Key, vcsServerName)
+	if err != nil {
+		return nil, err
+	}
+
+	if vcsProject.Type == sdk.VCSTypeForgejo {
+		client, err := AuthorizedClient(ctx, db, store, proj.Key, vcsServerName)
+		if err != nil {
+			return nil, sdk.NewErrorWithStack(err, sdk.NewErrorFrom(sdk.ErrNoReposManagerClientAuth,
+				"cannot get client got %s %s", proj.Key, vcsServerName))
+		}
+		repos, err := client.SearchRepos(ctx, query)
+		if err != nil {
+			return nil, sdk.NewErrorFrom(err, "cannot search repositories")
+		}
+		return repos, nil
+	}
+
+	repos, err := GetReposForProjectVCSServer(ctx, db, store, proj, vcsServerName, opts)
+	if err != nil {
+		return nil, err
+	}
+	query = strings.ToLower(query)
+	matching := make([]sdk.VCSRepo, 0, len(repos))
+	for _, r := range repos {
+		if strings.Contains(strings.ToLower(r.Fullname), query) {
+			matching = append(matching, r)
+		}
+	}
+	return matching, nil
 }
 
 // AuthorizedClient returns an implementation of AuthorizedClient wrapping calls to vcs uService
@@ -184,6 +220,15 @@ func (c *vcsClient) Repos(ctx context.Context) ([]sdk.VCSRepo, error) {
 
 	c.Cache().SetDefault("/repos", repos)
 
+	return repos, nil
+}
+
+func (c *vcsClient) SearchRepos(ctx context.Context, query string) ([]sdk.VCSRepo, error) {
+	repos := []sdk.VCSRepo{}
+	path := fmt.Sprintf("/vcs/%s/repos?q=%s", c.name, url.QueryEscape(query))
+	if _, err := c.doJSONRequest(ctx, "GET", path, nil, &repos); err != nil {
+		return nil, sdk.NewErrorFrom(err, "unable to search repositories from %s", c.name)
+	}
 	return repos, nil
 }
 

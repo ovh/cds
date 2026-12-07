@@ -1,0 +1,278 @@
+@if (forbidden) {
+  <nz-result nzStatus="403" nzTitle="Not enabled"
+    nzSubTitle="The resources page is not enabled for this project."></nz-result>
+} @else {
+<header class="page-header">
+  <div class="heading">
+    <h2>Resources <app-info-tip text="Where the compute of this project goes, from its finished jobs"></app-info-tip></h2>
+  </div>
+  <div class="controls">
+    <form class="filters" nz-form nzLayout="inline">
+      <nz-form-item>
+        <nz-form-label nzFor="resources-workflow">Workflow</nz-form-label>
+        <nz-form-control>
+          <nz-select nzId="resources-workflow" class="select" [ngModel]="workflow" (ngModelChange)="changeWorkflow($event)"
+            [ngModelOptions]="{standalone: true}" nzAllowClear nzShowSearch nzPlaceHolder="All workflows">
+            @for (w of workflowOptions; track w.value) {
+              <nz-option [nzValue]="w.value" [nzLabel]="w.label"></nz-option>
+            }
+          </nz-select>
+        </nz-form-control>
+      </nz-form-item>
+      <nz-form-item>
+        <nz-form-label nzFor="resources-flavor">Flavor</nz-form-label>
+        <nz-form-control>
+          <nz-select nzId="resources-flavor" class="select" [ngModel]="flavor" (ngModelChange)="changeFlavor($event)"
+            [ngModelOptions]="{standalone: true}" nzAllowClear nzShowSearch nzPlaceHolder="All flavors">
+            @for (f of flavorOptions; track f) {
+              <nz-option [nzValue]="f" [nzLabel]="f"></nz-option>
+            }
+          </nz-select>
+        </nz-form-control>
+      </nz-form-item>
+    </form>
+    <nz-segmented class="period" [nzOptions]="periodOptions" [ngModel]="period" (ngModelChange)="changePeriod($event)"
+      [attr.aria-label]="'Period'"></nz-segmented>
+    <button nz-button type="button" [nzLoading]="loading" (click)="refresh()" title="Refresh the resources"
+      aria-label="Refresh the resources"><span nz-icon nzType="reload" aria-hidden="true"></span></button>
+  </div>
+</header>
+
+<!-- While reloading, the previous figures stay under the spinner rather than the page jumping. -->
+<nz-spin [nzSpinning]="loading" nzTip="Reading the resources…">
+  @if (summary.runs === 0) {
+    <nz-card class="empty-card">
+      <nz-empty [nzNotFoundContent]="loading ? ' ' : 'No finished job of ' + (workflow ? 'this workflow' : 'this project') + ' reported its resources over the last ' + periodLabel"></nz-empty>
+    </nz-card>
+  } @else {
+    <app-resource-kpis [totals]="summary"></app-resource-kpis>
+
+    <div class="charts">
+      <nz-card nzSize="small" class="chart" [nzTitle]="wasteTitle" [nzExtra]="wasteExtra">
+        <ng-template #wasteTitle><h3 class="card-title">Biggest waste
+          <app-info-tip [text]="waste === 'memory' ?
+            'Of the jobs listed below, the ones leaving the most reserved memory above their peak, per flavor. A job leads to its workflow.' :
+            'Of the jobs listed below, the ones leaving the most reserved CPU unused, per flavor. A job leads to its workflow.'"></app-info-tip></h3></ng-template>
+        <ng-template #wasteExtra><div class="card-extra"><ul class="legend">
+          <li><span class="swatch used" aria-hidden="true"></span>{{wasteTexts[waste].used}}</li>
+          <li><span class="swatch unused" aria-hidden="true"></span>{{wasteTexts[waste].unused}}</li>
+        </ul><nz-segmented class="waste" nzSize="small" [nzOptions]="wasteOptions" [ngModel]="waste"
+          (ngModelChange)="changeWaste($event)" [attr.aria-label]="'Wasted resource'"></nz-segmented></div></ng-template>
+        <app-resource-waste-bars [rows]="wasteRows" [kind]="waste" paramsHandling="merge"
+          [emptyText]="waste === 'memory' ? 'None of the jobs listed left reserved memory unreached' : 'None of the jobs listed left reserved CPU unused'"></app-resource-waste-bars>
+      </nz-card>
+      <nz-card nzSize="small" class="chart" [nzTitle]="verdictsTitle">
+        <ng-template #verdictsTitle><h3 class="card-title">Verdicts
+          <app-info-tip [text]="'How ' + (summary.runs === 1 ? 'the run was' : 'the ' + summary.runs + ' runs were') + ' judged against the resources they were given'"></app-info-tip></h3></ng-template>
+        <app-resource-verdict-bar [verdicts]="summary.verdicts" size="tall"></app-resource-verdict-bar>
+      </nz-card>
+    </div>
+
+    <nz-card nzSize="small" class="all-jobs" [nzTitle]="allTitle" [nzExtra]="allExtra">
+      <ng-template #allTitle><h3 class="card-title" id="resources-all-jobs">{{showAll ? 'All jobs' : 'Jobs to look at'}}
+        <span class="card-count">{{rowCount}}<span class="cds-sr-only"> job and flavor pairs</span></span>
+        <app-info-tip [text]="listTip" [content]="listTipContent"></app-info-tip></h3></ng-template>
+      <ng-template #listTipContent>
+        <dl class="tip">
+          <div><dt>Listed</dt><dd>{{listTexts.listed}}</dd></div>
+          <div><dt>A row</dt><dd>{{listTexts.row}}</dd></div>
+          <div><dt>Order</dt><dd>{{listTexts.order}}</dd></div>
+        </dl>
+      </ng-template>
+      <ng-template #allExtra><div class="card-extra"><ul class="legend">
+        <li><span class="swatch used" aria-hidden="true"></span>{{view === 'size' ? 'Used at most' : 'Used'}}</li>
+        <li><span class="swatch unused" aria-hidden="true"></span>{{view === 'size' ? 'Requested' : 'Reserved'}}</li>
+      </ul><nz-segmented class="view" nzSize="small" [nzOptions]="viewOptions" [ngModel]="view"
+        (ngModelChange)="changeView($event)" [attr.aria-label]="'Figures shown in the table'"></nz-segmented></div></ng-template>
+      <span class="cds-sr-only" id="resources-rows-hint">{{rowsHint}}</span>
+      <div class="table-wrapper" role="region" aria-labelledby="resources-all-jobs" tabindex="0">
+        <nz-table [nzData]="groups" nzSize="small" [nzShowPagination]="false" [nzFrontPagination]="false"
+          [nzNoResult]="empty" nzBordered>
+          <thead>
+            <tr>
+              <th scope="col" rowspan="2">Workflow</th>
+              <th scope="col" rowspan="2">Job</th>
+              <th scope="col" rowspan="2">Flavor</th>
+              <th scope="col" class="number" rowspan="2" nzShowSort [nzSortFn]="true" [nzSortDirections]="sortDirections"
+                [nzSortOrder]="sortOrder('runs')" (nzSortOrderChange)="sortChange('runs', $event)" [attr.aria-sort]="ariaSort('runs')"
+                tabindex="0" (keydown.enter)="sortFromKeyboard('runs', $event)" (keydown.space)="sortFromKeyboard('runs', $event)"
+                nz-tooltip nzTooltipTitle="Every run of the job on this flavor over the period, summed in the row"
+                aria-describedby="resources-rows-hint">
+                Runs
+              </th>
+              @if (view === 'size') {
+                <th scope="colgroup" colspan="2" class="group-head">CPU
+                  <app-info-tip text="The vCPU requested next to the highest CPU p95 of the runs, in cores"></app-info-tip></th>
+                <th scope="colgroup" colspan="2" class="group-head">Memory
+                  <app-info-tip text="The memory requested next to the highest memory peak of the runs"></app-info-tip></th>
+              } @else {
+                <th scope="col" class="number" rowspan="2" nzShowSort [nzSortFn]="true" [nzSortDirections]="sortDirections"
+                  [nzSortOrder]="sortOrder('building')" (nzSortOrderChange)="sortChange('building', $event)" [attr.aria-sort]="ariaSort('building')"
+                  tabindex="0" (keydown.enter)="sortFromKeyboard('building', $event)" (keydown.space)="sortFromKeyboard('building', $event)">
+                  Building time
+                  <app-info-tip text="Time the runs of the job spent building over the period, added up: every figure in hours is counted over it"></app-info-tip>
+                </th>
+                <th scope="colgroup" colspan="2" class="group-head">CPU <span class="unit">core-h</span>
+                  <app-info-tip text="Core-hours used next to the core-hours reserved, by the runs with a CPU limit: vCPU × building time"></app-info-tip></th>
+                <th scope="colgroup" colspan="2" class="group-head">Memory <span class="unit">GiB-h</span>
+                  <app-info-tip text="Memory up to the peak of each run next to the memory reserved, × building time"></app-info-tip></th>
+              }
+              <th scope="col" class="number" rowspan="2" nzShowSort [nzSortFn]="true" [nzSortDirections]="sortDirections"
+                [nzSortOrder]="sortOrder('oom')" (nzSortOrderChange)="sortChange('oom', $event)" [attr.aria-sort]="ariaSort('oom')"
+                tabindex="0" (keydown.enter)="sortFromKeyboard('oom', $event)" (keydown.space)="sortFromKeyboard('oom', $event)">
+                OOM kills
+              </th>
+              <th scope="col" rowspan="2">Verdicts</th>
+            </tr>
+            @if (view === 'size') {
+              <tr>
+                <th scope="col" class="number" nzShowSort [nzSortFn]="true" [nzSortDirections]="sortDirections"
+                  [nzSortOrder]="sortOrder('cpuUsed')" (nzSortOrderChange)="sortChange('cpuUsed', $event)" [attr.aria-sort]="ariaSort('cpuUsed')"
+                  tabindex="0" (keydown.enter)="sortFromKeyboard('cpuUsed', $event)" (keydown.space)="sortFromKeyboard('cpuUsed', $event)">
+                  Used <span class="unit">p95</span>
+                </th>
+                <th scope="col" class="number" nzShowSort [nzSortFn]="true" [nzSortDirections]="sortDirections"
+                  [nzSortOrder]="sortOrder('cpuRequested')" (nzSortOrderChange)="sortChange('cpuRequested', $event)" [attr.aria-sort]="ariaSort('cpuRequested')"
+                  tabindex="0" (keydown.enter)="sortFromKeyboard('cpuRequested', $event)" (keydown.space)="sortFromKeyboard('cpuRequested', $event)">
+                  Requested
+                </th>
+                <th scope="col" class="number" nzShowSort [nzSortFn]="true" [nzSortDirections]="sortDirections"
+                  [nzSortOrder]="sortOrder('memoryUsed')" (nzSortOrderChange)="sortChange('memoryUsed', $event)" [attr.aria-sort]="ariaSort('memoryUsed')"
+                  tabindex="0" (keydown.enter)="sortFromKeyboard('memoryUsed', $event)" (keydown.space)="sortFromKeyboard('memoryUsed', $event)">
+                  Used <span class="unit">peak</span>
+                </th>
+                <th scope="col" class="number" nzShowSort [nzSortFn]="true" [nzSortDirections]="sortDirections"
+                  [nzSortOrder]="sortOrder('memoryRequested')" (nzSortOrderChange)="sortChange('memoryRequested', $event)" [attr.aria-sort]="ariaSort('memoryRequested')"
+                  tabindex="0" (keydown.enter)="sortFromKeyboard('memoryRequested', $event)" (keydown.space)="sortFromKeyboard('memoryRequested', $event)">
+                  Requested
+                </th>
+              </tr>
+            } @else {
+              <tr>
+                <th scope="col" class="number" nzShowSort [nzSortFn]="true" [nzSortDirections]="sortDirections"
+                  [nzSortOrder]="sortOrder('used')" (nzSortOrderChange)="sortChange('used', $event)" [attr.aria-sort]="ariaSort('used')"
+                  tabindex="0" (keydown.enter)="sortFromKeyboard('used', $event)" (keydown.space)="sortFromKeyboard('used', $event)">
+                  Used
+                  <app-info-tip text="CPU used on average × building time, by the runs with a CPU limit"></app-info-tip>
+                </th>
+                <th scope="col" class="number" nzShowSort [nzSortFn]="true" [nzSortDirections]="sortDirections"
+                  [nzSortOrder]="sortOrder('allocated')" (nzSortOrderChange)="sortChange('allocated', $event)" [attr.aria-sort]="ariaSort('allocated')"
+                  tabindex="0" (keydown.enter)="sortFromKeyboard('allocated', $event)" (keydown.space)="sortFromKeyboard('allocated', $event)">
+                  Reserved
+                  <app-info-tip text="vCPU reserved × building time"></app-info-tip>
+                </th>
+                <th scope="col" class="number" nzShowSort [nzSortFn]="true" [nzSortDirections]="sortDirections"
+                  [nzSortOrder]="sortOrder('memoryReached')" (nzSortOrderChange)="sortChange('memoryReached', $event)" [attr.aria-sort]="ariaSort('memoryReached')"
+                  tabindex="0" (keydown.enter)="sortFromKeyboard('memoryReached', $event)" (keydown.space)="sortFromKeyboard('memoryReached', $event)">
+                  Used <span class="unit">peak</span>
+                  <app-info-tip text="Memory up to the peak of each run × building time"></app-info-tip>
+                </th>
+                <th scope="col" class="number" nzShowSort [nzSortFn]="true" [nzSortDirections]="sortDirections"
+                  [nzSortOrder]="sortOrder('memoryAllocated')" (nzSortOrderChange)="sortChange('memoryAllocated', $event)" [attr.aria-sort]="ariaSort('memoryAllocated')"
+                  tabindex="0" (keydown.enter)="sortFromKeyboard('memoryAllocated', $event)" (keydown.space)="sortFromKeyboard('memoryAllocated', $event)">
+                  Reserved
+                  <app-info-tip text="Memory reserved × building time"></app-info-tip>
+                </th>
+              </tr>
+            }
+          </thead>
+          <tbody>
+            @for (w of groups; track w.key) {
+              @for (job of w.jobs; track job.jobID; let firstJob = $first) {
+                @for (row of job.flavors; track row.flavor; let firstFlavor = $first) {
+                  <tr [class.group-start]="firstJob && firstFlavor">
+                    @if (firstJob && firstFlavor) {
+                      <td class="group" [attr.rowspan]="w.rows">
+                        <app-workflow-name [name]="w.name" [scope]="w.vcsServer + '/' + w.repository"></app-workflow-name>
+                        @if (view === 'hours' && format.hasWaste(w.totals.unused)) {
+                          <div class="group-totals">{{format.coreHours(w.totals.unused)}} core-h not used</div>
+                        }
+                      </td>
+                    }
+                    @if (firstFlavor) {
+                      <td class="group" [attr.rowspan]="job.flavors.length">
+                        <span class="job">{{job.jobID}}</span>
+                        @if (view === 'hours' && job.flavors.length > 1 && format.hasWaste(job.totals.unused)) {
+                          <div class="group-totals">{{format.coreHours(job.totals.unused)}} core-h not used</div>
+                        }
+                      </td>
+                    }
+                    <td>
+                      <app-resource-flavor [flavor]="row.flavor" [defaultSize]="row.totals.defaultSize"></app-resource-flavor>
+                    </td>
+                    <td class="number">{{row.totals.runs}}</td>
+                    @if (view === 'size') {
+                      <td class="number" colspan="2">
+                        <app-resource-size-fit kind="cpu" [used]="row.totals.cpuP95Max" [requested]="row.totals.vcpu"></app-resource-size-fit>
+                      </td>
+                      <td class="number" colspan="2">
+                        <app-resource-size-fit kind="memory" [used]="row.totals.memoryPeakMax" [requested]="row.totals.memoryRequested"></app-resource-size-fit>
+                      </td>
+                    } @else {
+                      <td class="number">{{format.duration(row.totals.building)}}</td>
+                      <td class="number" colspan="2">
+                        <app-resource-size-fit kind="cpu" [hours]="true" [used]="row.totals.cpuHoursUsed" [requested]="row.totals.allocated"></app-resource-size-fit>
+                      </td>
+                      <td class="number" colspan="2">
+                        <app-resource-size-fit kind="memory" [hours]="true" [used]="row.totals.memoryReached" [requested]="row.totals.memoryAllocated"></app-resource-size-fit>
+                      </td>
+                    }
+                    <td class="number">
+                      @if (row.totals.oom > 0) {
+                        <span class="alert"><span nz-icon nzType="warning" nzTheme="outline" aria-hidden="true"></span>
+                          {{row.totals.oom}}</span>
+                      } @else {
+                        0
+                      }
+                    </td>
+                    <td>
+                      <ul class="verdicts">
+                        @for (v of row.verdictShares; track v.verdict) {
+                          <li>
+                            <app-resource-verdict [verdict]="v.verdict" [suffix]="v.share"></app-resource-verdict>
+                          </li>
+                        }
+                      </ul>
+                    </td>
+                  </tr>
+                }
+              }
+            }
+            @if (groups.length > 0 && (hidden > 0 || truncated > 0 || showAll)) {
+              <tr class="more-row">
+                <td [attr.colspan]="columnCount">
+                  <ng-container [ngTemplateOutlet]="more"></ng-container>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </nz-table>
+      </div>
+    </nz-card>
+  }
+</nz-spin>
+
+<ng-template #empty>
+  <nz-empty nzNotFoundImage="simple"
+    [nzNotFoundContent]="showAll ? 'No job left by these filters' : 'No job to look at: no run was oversized, undersized or out of memory'"></nz-empty>
+  @if (hidden > 0) {
+    <div class="more-empty"><ng-container [ngTemplateOutlet]="more"></ng-container></div>
+  }
+</ng-template>
+
+<!-- What the list leaves out, and the switch to list it, see job-resource-report.md §5.4. -->
+<ng-template #more>
+  <span class="more">
+    @if (showAll) {
+      <span>Every job and flavor pair is listed, those whose runs all fit or could not be measured included.</span>
+      <button nz-button nzType="link" nzSize="small" type="button" [disabled]="loading" (click)="changeShowAll(false)"><span nz-icon nzType="up" nzTheme="outline" aria-hidden="true"></span>Show only the jobs to look at</button>
+    } @else if (hidden > 0) {
+      <span>{{hidden}} more job and flavor pair{{hidden === 1 ? '' : 's'}}: all {{hidden === 1 ? 'its' : 'their'}} runs fit or could not be measured.</span>
+      <button nz-button nzType="link" nzSize="small" type="button" [disabled]="loading" (click)="changeShowAll(true)"><span nz-icon nzType="down" nzTheme="outline" aria-hidden="true"></span>Show {{hidden === 1 ? 'it' : 'them'}}</button>
+    }
+    @if (truncated > 0) {
+      <span>{{truncated}} more not listed: the list keeps the {{listLimit}} job and flavor pairs leaving the most CPU unused.</span>
+    }
+  </span>
+</ng-template>
+}

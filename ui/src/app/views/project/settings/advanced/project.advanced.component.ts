@@ -45,7 +45,7 @@ export class ProjectAdvancedComponent implements OnInit, OnChanges {
 
     ngOnInit(): void {
         if (!this.project.permissions.writable) {
-            this._router.navigate(['/project', this.project.key]);
+            this._router.navigate(['/project', this.project.key, 'legacy']);
         }
         this.apiConfig = this._store.selectSnapshot(ConfigState.api);
     }

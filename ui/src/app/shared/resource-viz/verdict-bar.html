@@ -1,0 +1,24 @@
+@if (total > 0) {
+  <div class="bar" [class.tall]="size === 'tall'" role="img" [attr.aria-label]="ariaLabel">
+    @for (s of segments; track s.verdict) {
+      <span class="segment" [ngClass]="'v-' + s.verdict" [style.flex-grow]="s.count" nz-tooltip
+        [nzTooltipTitle]="tooltip(s)">
+        @if (size === 'tall' && s.share >= minLabelledShare) {
+          <span class="inside" aria-hidden="true">{{s.percent}}</span>
+        }
+      </span>
+    }
+  </div>
+  <ul class="legend">
+    @for (s of segments; track s.verdict) {
+      <li>
+        <span class="swatch" [ngClass]="'v-' + s.verdict" aria-hidden="true"></span>
+        <span nz-icon [nzType]="s.icon" nzTheme="outline" aria-hidden="true"></span>
+        <span class="name">{{s.label}}</span>
+        <span class="figures">{{s.count}} · {{s.percent}}</span>
+      </li>
+    }
+  </ul>
+} @else {
+  <span class="empty">No verdict yet</span>
+}

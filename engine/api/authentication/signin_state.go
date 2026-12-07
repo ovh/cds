@@ -19,8 +19,9 @@ func NewDefaultSigninStateToken(signinState sdk.AuthSigninConsumerToken) (string
 	return SignJWS(payload, now, sdk.AuthSigninConsumerTokenDuration)
 }
 
-// CheckDefaultSigninStateToken checks if a given signature is a valid signin state.
-func CheckDefaultSigninStateToken(signature string) error {
+// CheckDefaultSigninStateToken checks if a given signature is a valid signin state and returns its payload.
+func CheckDefaultSigninStateToken(signature string) (sdk.AuthSigninConsumerToken, error) {
 	var payload sdk.AuthSigninConsumerToken
-	return VerifyJWS(signature, &payload)
+	err := VerifyJWS(signature, &payload)
+	return payload, err
 }

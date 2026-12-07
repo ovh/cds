@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, ChangeDetectorRef, Component, inject, Input, O
 import { Store } from '@ngxs/store';
 import { AutoUnsubscribe } from 'app/shared/decorator/autoUnsubscribe';
 import { FormBuilder, FormControl, FormGroup, Validators } from '@angular/forms';
-import { lastValueFrom } from 'rxjs';
+import { debounceTime, filter, lastValueFrom, Subject, Subscription } from 'rxjs';
 import { Project, ProjectRepository } from 'app/model/project.model';
 import { ProjectService } from 'app/service/project/project.service';
 import { RepoManagerService } from 'app/service/repomanager/project.repomanager.service';
@@ -43,7 +43,12 @@ export class ProjectV2RepositoryAddComponent implements OnDestroy, OnInit {
     project: Project;
     vcsProject: VCSProject;
     vcss: VCSProject[] = [];
-    repositories: Repository[];
+    repositories: Repository[] = [];
+    existingRepositories: ProjectRepository[] = [];
+    /** Query of the listed repositories, empty for the vcs listing; only set for server search. */
+    query = '';
+    search$ = new Subject<string>();
+    searchSubscription: Subscription;
     validateForm: FormGroup<{
         vcs: FormControl<string | null>;
         repository: FormControl<string | null>;
@@ -58,6 +63,7 @@ export class ProjectV2RepositoryAddComponent implements OnDestroy, OnInit {
     private _messageService = inject(NzMessageService);
     private _repoManagerService = inject(RepoManagerService);
     private _fb = inject(FormBuilder);
+    private _requestID = 0;
 
     constructor() {
         this.project = this._store.selectSnapshot(ProjectV2State.current);
@@ -70,6 +76,11 @@ export class ProjectV2RepositoryAddComponent implements OnDestroy, OnInit {
     ngOnDestroy(): void { } // Should be set to use @AutoUnsubscribe with AOT
 
     ngOnInit(): void {
+        // The select emits an empty search on each open and close, skip the ones not changing the query
+        this.searchSubscription = this.search$.pipe(
+            debounceTime(300),
+            filter(query => !!this.vcsProject && query !== this.query)
+        ).subscribe(query => this.loadRepositories(query, false));
         this.load();
     }
 
@@ -89,26 +100,60 @@ export class ProjectV2RepositoryAddComponent implements OnDestroy, OnInit {
             await this.vcsChange(selectedVCS);
             // A listened repository is only known lowercased; the vcs keeps the real name
             const wanted = (this.params.repository ?? '').toLowerCase();
-            const preselected = wanted ? (this.repositories ?? []).find(r => r.fullname.toLowerCase() === wanted) : null;
-            if (preselected) {
-                this.validateForm.controls.repository.setValue(preselected.fullname);
+            if (wanted) {
+                // The capped listing may not hold it, search it by its fullname
+                if (!this.findRepository(wanted) && this.serverSearch()) {
+                    await this.loadRepositories(wanted, false);
+                }
+                const preselected = this.findRepository(wanted);
+                if (preselected) {
+                    this.validateForm.controls.repository.setValue(preselected.fullname);
+                }
             }
         }
         this.loaders.global = false;
         this._cd.markForCheck();
     }
 
-    async loadRepositories(vcs: string, resync: boolean) {
+    findRepository(fullname: string): Repository {
+        return this.repositories.find(r => r.fullname.toLowerCase() === fullname) ?? null;
+    }
+
+    /** Forgejo lists a capped set of repositories so it searches server side; other vcs list them all and filter locally. */
+    serverSearch(): boolean {
+        return this.vcsProject?.type === 'forgejo';
+    }
+
+    onSearch(query: string): void {
+        if (this.serverSearch()) {
+            this.search$.next(query.trim());
+        }
+    }
+
+    async loadExistingRepositories() {
+        try {
+            this.existingRepositories = await lastValueFrom(this._projectService.getVCSRepositories(this.project.key, this.vcsProject.name));
+        } catch (e) {
+            this._messageService.error(`Unable to list Repositories of the project: ${ErrorUtils.print(e)}`, { nzDuration: 2000 });
+        }
+    }
+
+    async loadRepositories(query: string, resync: boolean) {
+        // A later load supersedes this one, its result is dropped
+        const requestID = ++this._requestID;
+        this.query = query;
         this.loaders.repository = true;
         this._cd.markForCheck();
         try {
-            const existingProjectRepositories = await lastValueFrom(this._projectService.getVCSRepositories(this.project.key, vcs));
-            const repositories = await lastValueFrom(this._repoManagerService.getV2Repositories(this.project.key, vcs, resync));
-            this.repositories = repositories.filter(r => existingProjectRepositories.findIndex((pr) => pr.name === r.fullname) === -1);
-            if (this.validateForm.value.repository && this.repositories.findIndex(r => r.fullname === this.validateForm.value.repository) === -1) {
-                this.validateForm.controls.repository.reset();
+            const repositories = await lastValueFrom(this._repoManagerService.getV2Repositories(this.project.key, this.vcsProject.name, resync, query));
+            if (requestID !== this._requestID) {
+                return;
             }
+            this.repositories = repositories.filter(r => this.existingRepositories.findIndex((pr) => pr.name === r.fullname) === -1);
         } catch (e) {
+            if (requestID !== this._requestID) {
+                return;
+            }
             this._messageService.error(`Unable to list Repositories: ${ErrorUtils.print(e)}`, { nzDuration: 2000 });
         }
         this.loaders.repository = false;
@@ -119,11 +164,15 @@ export class ProjectV2RepositoryAddComponent implements OnDestroy, OnInit {
         this.loaders.vcs = true;
         this._cd.markForCheck();
         this.vcsProject = this.project.vcs_servers.find(v => v.name === value) ?? null;
+        // Drop the pending loads of the previous vcs
+        this._requestID++;
+        this.loaders.repository = false;
+        this.repositories = [];
+        this.existingRepositories = [];
+        this.validateForm.controls.repository.reset();
         if (this.vcsProject) {
-            await this.loadRepositories(this.vcsProject.name, false);
-        } else {
-            this.repositories = [];
-            this.validateForm.controls.repository.reset();
+            await this.loadExistingRepositories();
+            await this.loadRepositories('', false);
         }
         this.loaders.vcs = false;
         this._cd.markForCheck();
@@ -132,7 +181,8 @@ export class ProjectV2RepositoryAddComponent implements OnDestroy, OnInit {
     async resyncRepositories(e: Event) {
         e.preventDefault();
         e.stopPropagation();
-        await this.loadRepositories(this.vcsProject.name, true);
+        await this.loadExistingRepositories();
+        await this.loadRepositories(this.query, true);
     }
 
     async submitForm() {

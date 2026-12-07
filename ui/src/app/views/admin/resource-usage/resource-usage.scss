@@ -1,0 +1,133 @@
+@use '../../../shared/resource-viz/resource-viz' as viz;
+
+@include viz.host-tokens;
+@include viz.segmented;
+@include viz.readable-secondary-texts;
+
+.content {
+  color: var(--viz-text);
+}
+
+.toolbar {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 24px;
+  margin-bottom: 8px;
+
+  .heading {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    font-size: 16px;
+  }
+
+  .controls {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px 16px;
+
+    nz-segmented {
+      @include viz.focus-ring;
+    }
+  }
+}
+
+.waste-choice {
+  @include viz.focus-ring;
+}
+
+.card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+// The content of the ranking title's tooltip, in the overlay.
+.tip {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+
+  dt {
+    font-weight: 600;
+  }
+
+  dd {
+    margin: 0;
+  }
+}
+
+.more {
+  color: var(--viz-text-secondary);
+  font-size: 12px;
+  text-align: center;
+}
+
+.table-wrapper {
+  overflow-x: auto;
+
+  @include viz.focus-ring;
+}
+
+th.number,
+td.number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.unit {
+  font-weight: normal;
+  font-size: 0.85em;
+  color: var(--viz-text-secondary);
+}
+
+td.job {
+  font-weight: 500;
+}
+
+.waste-col {
+  min-width: 180px;
+}
+
+// Drawn as the reserved part left unused of the waste bars, against the largest waste of the ranking.
+.waste {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+
+  .track {
+    flex: 1;
+    min-width: 60px;
+    height: 10px;
+  }
+
+  .fill {
+    display: block;
+    height: 100%;
+    min-width: 2px;
+    border-radius: 0 4px 4px 0;
+    background-color: var(--viz-unused);
+    box-shadow: inset 0 0 0 1px var(--viz-unused-edge);
+  }
+
+  .figure {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.of {
+  color: var(--viz-text-secondary);
+  font-size: 12px;
+}

@@ -193,13 +193,31 @@ func TestGetItemLogsDownloadHandler(t *testing.T) {
 	})
 	require.NotEmpty(t, uri)
 	req = assets.NewJWTAuthentifiedRequest(t, jwtTokenRaw, "GET", uri, nil)
-	req.URL.Query().Add("withDecryption", "true")
 	rec = httptest.NewRecorder()
 	s.Router.Mux.ServeHTTP(rec, req)
 	require.Equal(t, 200, rec.Code)
 
-	t.Log(rec.Body.String())
+	// Reading with decryption needs the session to belong to an admin
+	sessionAs := func(ring string) {
+		gock.New("http://lolcat.api").Get("/auth/session/" + authSessionJWTClaims.ID).Reply(http.StatusOK).JSON(sdk.AuthCurrentConsumerResponse{
+			Consumer: sdk.AuthUserConsumer{
+				AuthConsumer:     sdk.AuthConsumer{ID: sdk.UUID()},
+				AuthConsumerUser: sdk.AuthUserConsumerData{AuthentifiedUser: &sdk.AuthentifiedUser{ID: sdk.UUID(), Username: "an-admin", Ring: ring}},
+			},
+		})
+	}
+	sessionAs(sdk.UserRingUser)
+	req = assets.NewJWTAuthentifiedRequest(t, jwtTokenRaw, "GET", uri+"?withDecryption=true", nil)
+	rec = httptest.NewRecorder()
+	s.Router.Mux.ServeHTTP(rec, req)
+	require.Equal(t, 401, rec.Code)
 
+	sessionAs(sdk.UserRingAdmin)
+	req = assets.NewJWTAuthentifiedRequest(t, jwtTokenRaw, "GET", uri+"?withDecryption=true", nil)
+	rec = httptest.NewRecorder()
+	s.Router.Mux.ServeHTTP(rec, req)
+	require.Equal(t, 200, rec.Code)
+	require.True(t, gock.IsDone())
 }
 
 func TestGetItemArtifactDownloadHandler(t *testing.T) {

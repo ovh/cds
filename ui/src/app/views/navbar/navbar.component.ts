@@ -21,6 +21,7 @@ import { ErrorUtils } from 'app/shared/error.utils';
 import { V2ProjectService } from 'app/service/projectv2/project.service';
 import { Bookmark, BookmarkType } from 'app/model/bookmark.model';
 import { BookmarkLoad, BookmarkState } from 'app/store/bookmark.state';
+import { projectSwitchTarget } from 'app/views/project/project-navigation';
 
 @Component({
     standalone: false,
@@ -43,7 +44,16 @@ export class NavbarComponent implements OnInit, OnDestroy {
     darkActive: boolean;
     themeMode: string;
     themeIcon: string;
-    themePopupVisible = false;
+    readonly themeModes = [
+        { value: 'auto', label: 'navbar_theme_auto', icon: 'desktop' },
+        { value: 'light', label: 'navbar_theme_light', icon: 'sun' },
+        { value: 'night', label: 'navbar_theme_dark', icon: 'moon' }
+    ];
+    // Light fills: the dark initials on them and the dark navbar around them both keep a contrast ratio above 7:1
+    static readonly avatarColors = ['#91caff', '#adc6ff', '#d3adf7', '#ffadd2', '#87e8de', '#b7eb8f', '#ffe58f', '#ffbb96'];
+    userDisplayName: string;
+    userInitials: string;
+    userColor: string;
     projectsSubscription: Subscription;
     workflowsSubscription: Subscription;
     showNotif = false;
@@ -67,14 +77,33 @@ export class NavbarComponent implements OnInit, OnDestroy {
 
     ngOnDestroy(): void { } // Should be set to use @AutoUnsubscribe with AOT
 
+    static initials(name: string): string {
+        const words = (name ?? '').split(/[\s._-]+/).filter(w => w.length > 0);
+        if (words.length > 1) {
+            return (words[0][0] + words[words.length - 1][0]).toUpperCase();
+        }
+        return (words[0] ?? '').slice(0, 2).toUpperCase();
+    }
+
+    // Same user, same colour, whatever the browser or the session.
+    static avatarColor(username: string): string {
+        let hash = 0;
+        for (const c of username ?? '') {
+            hash = (hash * 31 + c.charCodeAt(0)) >>> 0;
+        }
+        return NavbarComponent.avatarColors[hash % NavbarComponent.avatarColors.length];
+    }
+
     changeTheme(mode: string) {
-        this.themePopupVisible = false;
         this._store.dispatch(new actionPreferences.SetTheme({ theme: mode }));
     }
 
     ngOnInit() {
         this.authSubscription = this._store.select(AuthenticationState.summary).subscribe(s => {
             this.currentAuthSummary = s;
+            this.userDisplayName = s?.user.fullname || s?.user.username;
+            this.userInitials = NavbarComponent.initials(this.userDisplayName);
+            this.userColor = NavbarComponent.avatarColor(s?.user.username);
             this._cd.markForCheck();
 
             if (s) {
@@ -141,8 +170,9 @@ export class NavbarComponent implements OnInit, OnDestroy {
         }
     }
 
-    navigateToProject(key): void {
-        this._router.navigate(['project/' + key]);
+    navigateToProject(key: string): void {
+        const target = projectSwitchTarget(this._router.parseUrl(this._router.url), key);
+        this._router.navigate(target.commands, { queryParams: target.queryParams });
     }
 
     navigateToWorkflow(key: string, workflowName: string): void {

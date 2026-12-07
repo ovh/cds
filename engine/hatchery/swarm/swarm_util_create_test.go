@@ -43,6 +43,18 @@ func TestDockerClientUserError(t *testing.T) {
 	require.Equal(t, "the docker engine did not answer", (&dockerClient{Client: *unreachable, name: "engine-2"}).userError(sdk.WithStack(err)))
 }
 
+func TestSpawnError(t *testing.T) {
+	daemonErr := sdk.WrapError(errors.New("Error response from daemon: no space left on device on docker-engine.example.com"), "unable to create container worker1 on engine-1")
+	err := spawnError(daemonErr, "unable to create container %s", "worker1")
+	require.Equal(t, "unable to create container worker1", sdk.ExtractHTTPError(err).Error())
+	require.Contains(t, err.Error(), "no space left on device on docker-engine.example.com", "the docker error stays in the hatchery logs")
+	require.False(t, sdk.ErrorIs(err, sdk.ErrServiceUnavailable))
+
+	err = spawnError(sdk.WithStack(docker.ErrorConnectionFailed("https://docker-engine.example.com")), "unable to start container %s", "worker1")
+	require.Equal(t, msgEngineNoAnswer, sdk.ExtractHTTPError(err).Error())
+	require.True(t, sdk.ErrorIs(err, sdk.ErrServiceUnavailable))
+}
+
 func TestHatcherySwarm_createAndStartContainer(t *testing.T) {
 	h := testSwarmHatchery(t)
 	args := containerArgs{

@@ -183,3 +183,59 @@ func Test_deleteProjectV2Handler_CleanSchedulerHooks(t *testing.T) {
 	api.Router.Mux.ServeHTTP(wDel, reqDel)
 	require.Equal(t, 204, wDel.Code)
 }
+
+func Test_getReposFromRepositoriesManagerV2Handler_Search(t *testing.T) {
+	api, db, _ := newTestAPI(t)
+
+	proj := assets.InsertTestProject(t, db, api.Cache, sdk.RandomString(10), sdk.RandomString(10))
+	user1, pass := assets.InsertLambdaUser(t, db)
+	assets.InsertRBAcProject(t, db, "read", proj.Key, *user1)
+	assets.InsertTestVCSProject(t, db, proj.ID, "vcs-forgejo", sdk.VCSTypeForgejo)
+	assets.InsertTestVCSProject(t, db, proj.ID, "vcs-bitbucket", sdk.VCSTypeBitbucketServer)
+
+	s, _ := assets.InsertService(t, db, t.Name()+"_VCS", sdk.TypeVCS)
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+	servicesClients := mock_services.NewMockClient(ctrl)
+	services.NewClient = func(_ []sdk.Service) services.Client {
+		return servicesClients
+	}
+	defer func() {
+		_ = services.Delete(db, s)
+		services.NewClient = services.NewDefaultClient
+	}()
+
+	returnRepos := func(repos ...sdk.VCSRepo) func(context.Context, string, string, interface{}, interface{}, ...interface{}) (http.Header, int, error) {
+		return func(_ context.Context, _, _ string, _ interface{}, out interface{}, _ ...interface{}) (http.Header, int, error) {
+			*(out.(*[]sdk.VCSRepo)) = repos
+			return nil, 200, nil
+		}
+	}
+	// Forgejo searches server side on each query
+	servicesClients.EXPECT().DoJSONRequest(gomock.Any(), "GET", "/vcs/vcs-forgejo/repos?q=OVH%2Fc", gomock.Any(), gomock.Any(), gomock.Any()).
+		DoAndReturn(returnRepos(sdk.VCSRepo{Fullname: "OVH/cds"}))
+	// Other vcs list once, then filter the cached listing
+	servicesClients.EXPECT().DoJSONRequest(gomock.Any(), "GET", "/vcs/vcs-bitbucket/repos", gomock.Any(), gomock.Any(), gomock.Any()).
+		DoAndReturn(returnRepos(sdk.VCSRepo{Fullname: "OVH/cds"}, sdk.VCSRepo{Fullname: "OVH/venom"}))
+
+	search := func(vcsName, query string) []string {
+		uri := api.Router.GetRouteV2("GET", api.getReposFromRepositoriesManagerV2Handler, map[string]string{"projectKey": proj.Key, "name": vcsName})
+		test.NotEmpty(t, uri)
+		req := assets.NewAuthentifiedRequest(t, user1, pass, "GET", uri+"?q="+query, nil)
+		w := httptest.NewRecorder()
+		api.Router.Mux.ServeHTTP(w, req)
+		require.Equal(t, 200, w.Code, w.Body.String())
+		var repos []sdk.VCSRepo
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &repos))
+		names := make([]string, 0, len(repos))
+		for _, r := range repos {
+			names = append(names, r.Fullname)
+		}
+		return names
+	}
+
+	require.Equal(t, []string{"ovh/cds"}, search("vcs-forgejo", "OVH%2Fc"))
+	require.Equal(t, []string{"ovh/cds"}, search("vcs-bitbucket", "CDs"))
+	require.Equal(t, []string{"ovh/venom"}, search("vcs-bitbucket", "venom"))
+	require.Empty(t, search("vcs-bitbucket", "unknown"))
+}

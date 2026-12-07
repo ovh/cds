@@ -1,0 +1,116 @@
+@use 'resource-viz' as viz;
+
+@include viz.host-tokens;
+
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  color: var(--viz-text);
+}
+
+.head {
+  display: flex;
+  flex-direction: row;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+
+  .label {
+    color: var(--viz-text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .value {
+    flex: 0 0 auto;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+}
+
+.bar {
+  display: block;
+  line-height: 0;
+
+  ::ng-deep .ant-progress {
+    line-height: 0;
+  }
+
+  // The line sits in no text line, so that it takes its own height and nothing more.
+  ::ng-deep .ant-progress-outer {
+    display: block;
+  }
+
+  ::ng-deep .ant-progress-inner {
+    vertical-align: top;
+  }
+}
+
+// The line is what was allocated, its solid part what is used.
+// The unused part is pale: its edge gives the extent of the line at 3:1, as in the waste bars.
+.usage ::ng-deep .ant-progress-bg {
+  box-shadow: inset 0 0 0 1px var(--viz-unused-edge);
+}
+
+.usage ::ng-deep .ant-progress-success-bg {
+  background-color: var(--viz-used);
+}
+
+.reached {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 500;
+  color: var(--viz-alert-text);
+}
+
+.caption {
+  color: var(--viz-text-secondary);
+  font-size: 12px;
+}
+
+:host(.inline) {
+  display: grid;
+  grid-template-columns: 64px minmax(24px, 1fr) auto auto;
+  align-items: center;
+  column-gap: 6px;
+  font-size: 12px;
+
+  .head {
+    display: contents;
+  }
+
+  .label {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .bar {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .value {
+    grid-column: 3;
+    grid-row: 1;
+  }
+
+  .reached {
+    grid-column: 4;
+    grid-row: 1;
+  }
+
+  // For screen readers only: on screen, the icon and the titles tell them.
+  .reached-text,
+  .caption {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}

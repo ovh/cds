@@ -8,6 +8,9 @@ import { NavigationState } from "app/store/navigation.state";
 import { ProjectState } from "app/store/project.state";
 import { ProjectV2State } from "app/store/project-v2.state";
 import { AutoUnsubscribe } from "app/shared/decorator/autoUnsubscribe";
+import { AuthenticationState } from "app/store/authentication.state";
+import { FeatureService } from "app/service/feature/feature.service";
+import { LEGACY_SECTIONS } from "../project-navigation";
 
 @Component({
     standalone: false,
@@ -21,14 +24,18 @@ export class ProjectActivityBarComponent implements OnInit, OnDestroy {
 	projectv1: Project;
 	projectv2: Project;
 	project: Project;
-	homeActive: boolean;
+	legacyActive: boolean;
+	/** See job-resource-report.md §4.1. */
+	resourcesEnabled = false;
+	private resourcesKey: string;
 	projectV1Sub: Subscription;
 	projectV2Sub: Subscription;
 
 	constructor(
 		private _store: Store,
 		private _router: Router,
-		private _cd: ChangeDetectorRef
+		private _cd: ChangeDetectorRef,
+		private _featureService: FeatureService
 	) {
 		this.projectv1 = this._store.selectSnapshot(ProjectState.projectSnapshot);
 		this.project = this.projectv1;
@@ -48,19 +55,38 @@ export class ProjectActivityBarComponent implements OnInit, OnDestroy {
 		this.projectV1Sub = this._store.select(ProjectState.projectSnapshot).subscribe(p => {
 			this.projectv1 = p;
 			if (p && p.key) { this.project = p; }
+			this.checkResources();
 		});
 
 		this.projectV2Sub = this._store.select(ProjectV2State.current).subscribe(p => {
 			this.projectv2 = p;
 			if (!p) { return; }
 			if (!this.project || this.project.key !== this.projectv2.key) { this.project = this.projectv2; }
+			this.checkResources();
 		});
 
 		this.updateRoute(this._router.routerState.snapshot.url);
+		this.checkResources();
+	}
+
+	checkResources(): void {
+		if (!this.project?.key || this.project.key === this.resourcesKey) {
+			return;
+		}
+		const key = this.project.key;
+		this.resourcesKey = key;
+		this.resourcesEnabled = false;
+		this._featureService.isJobResourceReportVisible(key, this._store.selectSnapshot(AuthenticationState.summary)).subscribe(visible => {
+			if (this.resourcesKey === key) {
+				this.resourcesEnabled = visible;
+				this._cd.markForCheck();
+			}
+		});
 	}
 
 	updateRoute(url: string): void {
-		this.homeActive = false;
+		const section = url.split(/[/?#]/)[3];
+		this.legacyActive = url.startsWith(`/project/${this.project.key}/`) && LEGACY_SECTIONS.includes(section);
 		if (url.startsWith(`/project/${this.project.key}/run/`)) {
 			this._store.dispatch(new actionNavigation.SetActivityLastRoute({ projectKey: this.project.key, activityKey: 'run', route: url }));
 		} else if (url.startsWith(`/project/${this.project.key}/run`)) {
@@ -68,8 +94,6 @@ export class ProjectActivityBarComponent implements OnInit, OnDestroy {
 			this._store.dispatch(new actionNavigation.SetActivityLastRoute({ projectKey: this.project.key, activityKey: 'run', route: url }));
 		} else if (url.startsWith(`/project/${this.project.key}/explore`)) {
 			this._store.dispatch(new actionNavigation.SetActivityLastRoute({ projectKey: this.project.key, activityKey: 'explore', route: url }));
-		} else if (!url.startsWith(`/project/${this.project.key}/settings`)) {
-			this.homeActive = true;
 		}
 		this._cd.markForCheck();
 	}

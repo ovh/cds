@@ -2885,6 +2885,20 @@ func (mr *MockHatcheryServiceClientMockRecorder) GetWorkerModel(ctx, projKey, vc
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetWorkerModel", reflect.TypeOf((*MockHatcheryServiceClient)(nil).GetWorkerModel), varargs...)
 }
 
+// HatcheryCapacity mocks base method.
+func (m *MockHatcheryServiceClient) HatcheryCapacity(ctx context.Context, capacity sdk.HatcheryCapacity) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "HatcheryCapacity", ctx, capacity)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// HatcheryCapacity indicates an expected call of HatcheryCapacity.
+func (mr *MockHatcheryServiceClientMockRecorder) HatcheryCapacity(ctx, capacity any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "HatcheryCapacity", reflect.TypeOf((*MockHatcheryServiceClient)(nil).HatcheryCapacity), ctx, capacity)
+}
+
 // Heartbeat mocks base method.
 func (m *MockHatcheryServiceClient) Heartbeat(ctx context.Context, mon *sdk.MonitoringStatus) error {
 	m.ctrl.T.Helper()
@@ -2914,18 +2928,37 @@ func (mr *MockHatcheryServiceClientMockRecorder) V2ConfigCDN() *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "V2ConfigCDN", reflect.TypeOf((*MockHatcheryServiceClient)(nil).V2ConfigCDN))
 }
 
-// V2HatcheryReleaseJob mocks base method.
-func (m *MockHatcheryServiceClient) V2HatcheryReleaseJob(ctx context.Context, regionName, jobRunID string) error {
+// V2HatcheryJobResources mocks base method.
+func (m *MockHatcheryServiceClient) V2HatcheryJobResources(ctx context.Context, region, runJobID string, report sdk.V2JobResourceHatcheryReport) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "V2HatcheryReleaseJob", ctx, regionName, jobRunID)
+	ret := m.ctrl.Call(m, "V2HatcheryJobResources", ctx, region, runJobID, report)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// V2HatcheryJobResources indicates an expected call of V2HatcheryJobResources.
+func (mr *MockHatcheryServiceClientMockRecorder) V2HatcheryJobResources(ctx, region, runJobID, report any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "V2HatcheryJobResources", reflect.TypeOf((*MockHatcheryServiceClient)(nil).V2HatcheryJobResources), ctx, region, runJobID, report)
+}
+
+// V2HatcheryReleaseJob mocks base method.
+func (m *MockHatcheryServiceClient) V2HatcheryReleaseJob(ctx context.Context, regionName, jobRunID string, mods ...cdsclient.RequestModifier) error {
+	m.ctrl.T.Helper()
+	varargs := []any{ctx, regionName, jobRunID}
+	for _, a := range mods {
+		varargs = append(varargs, a)
+	}
+	ret := m.ctrl.Call(m, "V2HatcheryReleaseJob", varargs...)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // V2HatcheryReleaseJob indicates an expected call of V2HatcheryReleaseJob.
-func (mr *MockHatcheryServiceClientMockRecorder) V2HatcheryReleaseJob(ctx, regionName, jobRunID any) *gomock.Call {
+func (mr *MockHatcheryServiceClientMockRecorder) V2HatcheryReleaseJob(ctx, regionName, jobRunID any, mods ...any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "V2HatcheryReleaseJob", reflect.TypeOf((*MockHatcheryServiceClient)(nil).V2HatcheryReleaseJob), ctx, regionName, jobRunID)
+	varargs := append([]any{ctx, regionName, jobRunID}, mods...)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "V2HatcheryReleaseJob", reflect.TypeOf((*MockHatcheryServiceClient)(nil).V2HatcheryReleaseJob), varargs...)
 }
 
 // V2HatcheryTakeJob mocks base method.
@@ -5393,6 +5426,20 @@ func NewMockV2WorkerClient(ctrl *gomock.Controller) *MockV2WorkerClient {
 // EXPECT returns an object that allows the caller to indicate expected use.
 func (m *MockV2WorkerClient) EXPECT() *MockV2WorkerClientMockRecorder {
 	return m.recorder
+}
+
+// V2WorkerJobResources mocks base method.
+func (m *MockV2WorkerClient) V2WorkerJobResources(ctx context.Context, region, runJobID string, usage sdk.V2JobResourceUsage) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "V2WorkerJobResources", ctx, region, runJobID, usage)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// V2WorkerJobResources indicates an expected call of V2WorkerJobResources.
+func (mr *MockV2WorkerClientMockRecorder) V2WorkerJobResources(ctx, region, runJobID, usage any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "V2WorkerJobResources", reflect.TypeOf((*MockV2WorkerClient)(nil).V2WorkerJobResources), ctx, region, runJobID, usage)
 }
 
 // V2WorkerProjectGetKey mocks base method.
@@ -8217,18 +8264,18 @@ func (mr *MockInterfaceMockRecorder) AuthSessionDelete(username, id any) *gomock
 }
 
 // AuthSessionGet mocks base method.
-func (m *MockInterface) AuthSessionGet(id string) (sdk.AuthCurrentConsumerResponse, error) {
+func (m *MockInterface) AuthSessionGet(ctx context.Context, id string) (sdk.AuthCurrentConsumerResponse, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "AuthSessionGet", id)
+	ret := m.ctrl.Call(m, "AuthSessionGet", ctx, id)
 	ret0, _ := ret[0].(sdk.AuthCurrentConsumerResponse)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // AuthSessionGet indicates an expected call of AuthSessionGet.
-func (mr *MockInterfaceMockRecorder) AuthSessionGet(id any) *gomock.Call {
+func (mr *MockInterfaceMockRecorder) AuthSessionGet(ctx, id any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AuthSessionGet", reflect.TypeOf((*MockInterface)(nil).AuthSessionGet), id)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AuthSessionGet", reflect.TypeOf((*MockInterface)(nil).AuthSessionGet), ctx, id)
 }
 
 // AuthSessionListByUser mocks base method.
@@ -13726,6 +13773,20 @@ func (mr *MockV2WorkerInterfaceMockRecorder) V2QueueWorkerTakeJob(ctx, region, r
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "V2QueueWorkerTakeJob", reflect.TypeOf((*MockV2WorkerInterface)(nil).V2QueueWorkerTakeJob), ctx, region, runJobID)
 }
 
+// V2WorkerJobResources mocks base method.
+func (m *MockV2WorkerInterface) V2WorkerJobResources(ctx context.Context, region, runJobID string, usage sdk.V2JobResourceUsage) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "V2WorkerJobResources", ctx, region, runJobID, usage)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// V2WorkerJobResources indicates an expected call of V2WorkerJobResources.
+func (mr *MockV2WorkerInterfaceMockRecorder) V2WorkerJobResources(ctx, region, runJobID, usage any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "V2WorkerJobResources", reflect.TypeOf((*MockV2WorkerInterface)(nil).V2WorkerJobResources), ctx, region, runJobID, usage)
+}
+
 // V2WorkerProjectGetKey mocks base method.
 func (m *MockV2WorkerInterface) V2WorkerProjectGetKey(ctx context.Context, region, runJobID, keyName string, clear bool) (*sdk.ProjectKey, error) {
 	m.ctrl.T.Helper()
@@ -15446,18 +15507,18 @@ func (mr *MockAuthClientMockRecorder) AuthSessionDelete(username, id any) *gomoc
 }
 
 // AuthSessionGet mocks base method.
-func (m *MockAuthClient) AuthSessionGet(id string) (sdk.AuthCurrentConsumerResponse, error) {
+func (m *MockAuthClient) AuthSessionGet(ctx context.Context, id string) (sdk.AuthCurrentConsumerResponse, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "AuthSessionGet", id)
+	ret := m.ctrl.Call(m, "AuthSessionGet", ctx, id)
 	ret0, _ := ret[0].(sdk.AuthCurrentConsumerResponse)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // AuthSessionGet indicates an expected call of AuthSessionGet.
-func (mr *MockAuthClientMockRecorder) AuthSessionGet(id any) *gomock.Call {
+func (mr *MockAuthClientMockRecorder) AuthSessionGet(ctx, id any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AuthSessionGet", reflect.TypeOf((*MockAuthClient)(nil).AuthSessionGet), id)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AuthSessionGet", reflect.TypeOf((*MockAuthClient)(nil).AuthSessionGet), ctx, id)
 }
 
 // AuthSessionListByUser mocks base method.

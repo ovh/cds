@@ -36,6 +36,7 @@ func checkCapacities(ctx context.Context, h Interface) bool {
 				log.Debug(ctx, "hatchery> checkCapacities> %s > pool > %s (status=%v)", h.Name(), w.GetName(), w.GetStatus())
 			}
 		}
+		RecordLimitReached(h, sdk.HatcheryLimitWorkers)
 		return false
 	}
 

@@ -25,6 +25,7 @@ func (api *API) getReposFromRepositoriesManagerV2Handler() ([]service.RbacChecke
 			projectKey := vars["projectKey"]
 			vcsServerName := vars["name"]
 			sync := service.FormBool(req, "synchronize")
+			query := req.FormValue("q")
 
 			proj, err := project.Load(ctx, api.mustDB(), projectKey)
 			if err != nil {
@@ -32,9 +33,13 @@ func (api *API) getReposFromRepositoriesManagerV2Handler() ([]service.RbacChecke
 					"cannot get client got %s %s", projectKey, vcsServerName))
 			}
 
-			repos, err := repositoriesmanager.GetReposForProjectVCSServer(ctx, api.mustDB(), api.Cache, *proj, vcsServerName, repositoriesmanager.Options{
-				Sync: sync,
-			})
+			opts := repositoriesmanager.Options{Sync: sync}
+			var repos []sdk.VCSRepo
+			if query != "" {
+				repos, err = repositoriesmanager.SearchReposForProjectVCSServer(ctx, api.mustDB(), api.Cache, *proj, vcsServerName, query, opts)
+			} else {
+				repos, err = repositoriesmanager.GetReposForProjectVCSServer(ctx, api.mustDB(), api.Cache, *proj, vcsServerName, opts)
+			}
 			if err != nil {
 				return err
 			}

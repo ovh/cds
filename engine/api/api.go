@@ -248,19 +248,23 @@ type Configuration struct {
 		RetentionBatchSize             int64            `toml:"retentionBatchSize" comment:"Number of workflow v1 runs to mark to_delete per batch" json:"retentionBatchSize" default:"100"`
 	} `toml:"workflow" comment:"######################\n 'Workflow' global configuration \n######################" json:"workflow"`
 	WorkflowV2 struct {
-		JobWaitingTimeout                int64  `toml:"jobWaitingTimeout" comment:"Timeout delay for waiting job (in seconds)" json:"jobWaitingTimeout" default:"3600"`
-		JobSchedulingTimeout             int64  `toml:"jobSchedulingTimeout" comment:"Timeout delay for job scheduling (in seconds)" json:"jobSchedulingTimeout" default:"600"`
-		JobSchedulingMaxErrors           int64  `toml:"jobSchedulingMaxErrors" comment:"Number of scheduling error before failing the job" json:"jobSchedulingMaxErrors" default:"5"`
-		MatrixDefaultParallelism         int64  `toml:"matrixDefaultParallelism" comment:"Number of permutations of a matrix job allowed to run in parallel when the job has no concurrency" json:"matrixDefaultParallelism" default:"20"`
-		MatrixMaxParallelism             int64  `toml:"matrixMaxParallelism" comment:"Number of permutations of a matrix job allowed to run in parallel whatever the concurrency of the job" json:"matrixMaxParallelism" default:"40"`
-		RunRetentionScheduling           int64  `toml:"runRetentionScheduling" comment:"Time in hour between 2 run of the workflow run purge" json:"runRetentionScheduling" default:"1"`
-		RunRetentionGracePeriod          int64  `toml:"runRetentionGracePeriod" comment:"Time in hour a terminated workflow run is protected from the retention count, so that it can still be consulted" json:"runRetentionGracePeriod" default:"24"`
-		WorkflowRunMaxRetention          int64  `toml:"workflowRunMaxRetention" comment:"Workflow run max retention in days" json:"workflowRunMaxRetention" default:"1095"`
-		WorkflowRunRetentionDefaultCount int64  `toml:"workflowRunRetentionDefaultCount" comment:"Workflow run retention default nb of run to keep" json:"workflowRunRetentionDefaultCount" default:"60"`
-		WorkflowRunRetentionDefaultDays  int64  `toml:"workflowRunRetentionDefaultDays" comment:"Workflow run retention default nb of days" json:"workflowRunRetentionDefaultDays" default:"30"`
-		LibraryProjectKey                string `toml:"libraryProjectKey" comment:"Library project key" json:"libraryProjectKey" commented:"true"`
-		VersionRetentionScheduling       int64  `toml:"versionRetentionScheduling" comment:"Time in minute between 2 run of the workflow version purge" json:"versionRetentionScheduling" default:"60"`
-		VersionRetention                 int64  `toml:"versionRetention" comment:"Number of Workflow version CDS keep" json:"versionRetention" commented:"true"`
+		JobWaitingTimeout                    int64  `toml:"jobWaitingTimeout" comment:"Timeout delay for waiting job (in seconds)" json:"jobWaitingTimeout" default:"3600"`
+		JobSchedulingTimeout                 int64  `toml:"jobSchedulingTimeout" comment:"Timeout delay for job scheduling (in seconds)" json:"jobSchedulingTimeout" default:"600"`
+		JobSchedulingMaxErrors               int64  `toml:"jobSchedulingMaxErrors" comment:"Number of scheduling error before failing the job. A hatchery whose infrastructure did not answer releases the job without it counting as an error" json:"jobSchedulingMaxErrors" default:"5"`
+		MatrixDefaultParallelism             int64  `toml:"matrixDefaultParallelism" comment:"Number of permutations of a matrix job allowed to run in parallel when the job has no concurrency" json:"matrixDefaultParallelism" default:"20"`
+		MatrixMaxParallelism                 int64  `toml:"matrixMaxParallelism" comment:"Number of permutations of a matrix job allowed to run in parallel whatever the concurrency of the job" json:"matrixMaxParallelism" default:"40"`
+		RunRetentionScheduling               int64  `toml:"runRetentionScheduling" comment:"Time in hour between 2 run of the workflow run purge" json:"runRetentionScheduling" default:"1"`
+		RunRetentionGracePeriod              int64  `toml:"runRetentionGracePeriod" comment:"Time in hour a terminated workflow run is protected from the retention count, so that it can still be consulted" json:"runRetentionGracePeriod" default:"24"`
+		WorkflowRunMaxRetention              int64  `toml:"workflowRunMaxRetention" comment:"Workflow run max retention in days" json:"workflowRunMaxRetention" default:"1095"`
+		WorkflowRunRetentionDefaultCount     int64  `toml:"workflowRunRetentionDefaultCount" comment:"Workflow run retention default nb of run to keep" json:"workflowRunRetentionDefaultCount" default:"60"`
+		WorkflowRunRetentionDefaultDays      int64  `toml:"workflowRunRetentionDefaultDays" comment:"Workflow run retention default nb of days" json:"workflowRunRetentionDefaultDays" default:"30"`
+		LibraryProjectKey                    string `toml:"libraryProjectKey" comment:"Library project key" json:"libraryProjectKey" commented:"true"`
+		VersionRetentionScheduling           int64  `toml:"versionRetentionScheduling" comment:"Time in minute between 2 run of the workflow version purge" json:"versionRetentionScheduling" default:"60"`
+		VersionRetention                     int64  `toml:"versionRetention" comment:"Number of Workflow version CDS keep" json:"versionRetention" commented:"true"`
+		JobResourceOversizedPercent          int64  `toml:"jobResourceOversizedPercent" comment:"A job using at most this percentage of its CPU (p95) and memory (peak) is oversized" json:"jobResourceOversizedPercent" default:"50"`
+		JobResourceUndersizedMemoryPercent   int64  `toml:"jobResourceUndersizedMemoryPercent" comment:"A job whose memory peak reaches this percentage of its memory is undersized" json:"jobResourceUndersizedMemoryPercent" default:"90"`
+		JobResourceUndersizedPressurePercent int64  `toml:"jobResourceUndersizedPressurePercent" comment:"A job stalled on memory for this percentage of its duration is undersized" json:"jobResourceUndersizedPressurePercent" default:"10"`
+		QueueOverviewEnabled                 bool   `toml:"queueOverviewEnabled" comment:"Show every user the overview of the queue of the regions they can see, whatever the project: jobs per status and capacity per region and model type. Administrators always see it" json:"queueOverviewEnabled" default:"false"`
 	} `toml:"workflowv2" comment:"######################\n 'Workflow V2' global configuration \n######################" json:"workflowv2"`
 	Entity struct {
 		RoutineDelay      int64  `toml:"routineDelay" comment:"Delay in minutes between to run of entities purge" json:"routineDelay" default:"15"`
@@ -989,6 +993,9 @@ func (a *API) Serve(ctx context.Context) error {
 	})
 	a.GoRoutines.Run(ctx, "audit.ComputeWorkflowAudit", func(ctx context.Context) {
 		audit.ComputeWorkflowAudit(ctx, a.DBConnectionFactory.GetDBMap(gorpmapping.Mapper))
+	})
+	a.GoRoutines.RunWithRestart(ctx, "jobResourceRoutine", func(ctx context.Context) {
+		a.jobResourceRoutine(ctx, 30*time.Second)
 	})
 	a.GoRoutines.Run(ctx, "auditCleanerRoutine", func(ctx context.Context) {
 		auditCleanerRoutine(ctx, a.DBConnectionFactory.GetDBMap(gorpmapping.Mapper))

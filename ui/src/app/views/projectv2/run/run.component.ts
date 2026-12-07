@@ -88,9 +88,10 @@ export class ProjectV2RunComponent implements AfterViewInit, OnDestroy {
     workflowRunIsActive: boolean = false;
     hasJobsFailed: boolean = false;
     hasSkippedGateJobs: boolean = false;
-    loading: { restart: boolean, stop: boolean } = {
+    loading: { restart: boolean, stop: boolean, delete: boolean } = {
         restart: false,
-        stop: false
+        stop: false,
+        delete: false
     };
     /** The run itself is being read: the view shows its shape, waiting for what fills it. */
     loadingRun: boolean = false;
@@ -282,7 +283,10 @@ export class ProjectV2RunComponent implements AfterViewInit, OnDestroy {
                 this.applyRunEvent(event);
                 break;
             case EventV2Type.EventRunDeleted:
-                this._messageService.warning('This workflow run has been deleted', { nzDuration: 4000 });
+                // The deletion asked for here is already told by its own message.
+                if (!this.loading.delete) {
+                    this._messageService.warning('This workflow run has been deleted', { nzDuration: 4000 });
+                }
                 break;
             case EventV2Type.EventRunJobManualTriggered:
                 // The inputs of the gate are kept on the run, which this event does not carry.
@@ -845,6 +849,21 @@ export class ProjectV2RunComponent implements AfterViewInit, OnDestroy {
             this._router.navigateByUrl(lastFilters);
         } else {
             this._router.navigate(['/project', this.projectKey, 'run']);
+        }
+    }
+
+    async clickDeleteRun(): Promise<void> {
+        const run = this.workflowRun;
+        this.loading.delete = true;
+        this._cd.markForCheck();
+        try {
+            await lastValueFrom(this._http.delete(`/v2/project/${this.projectKey}/run/${run.id}`));
+            this._messageService.success(`Workflow run #${run.run_number} deleted`, { nzDuration: 2000 });
+            this._router.navigate(['/project', this.projectKey, 'run'], { queryParams: { workflow: ProjectV2RunComponent.workflowPath(run) } });
+        } catch (e) {
+            this._messageService.error(`Unable to delete workflow run: ${ErrorUtils.print(e)}`, { nzDuration: 2000 });
+            this.loading.delete = false;
+            this._cd.markForCheck();
         }
     }
 

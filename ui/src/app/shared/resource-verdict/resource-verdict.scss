@@ -1,0 +1,59 @@
+@use '../resource-viz/resource-viz' as viz;
+
+@include viz.host-tokens;
+
+// Each pair keeps a contrast above 4.5:1 on both themes and on the always dark job panel.
+@mixin verdict-colors($dark) {
+  @if $dark {
+    .verdict-oom { color: #ffa39e; background-color: #3a1d1f; border-color: #a8071a; }
+    .verdict-undersized { color: #ffe58f; background-color: #38301a; border-color: #ad6800; }
+    .verdict-oversized { color: #d3adf7; background-color: #2a1f3d; border-color: #722ed1; }
+    .verdict-fits { color: #b7eb8f; background-color: #1f3319; border-color: #389e0d; }
+    .verdict-unknown { color: #d9d9d9; background-color: #2e2e2e; border-color: #595959; }
+  } @else {
+    .verdict-oom { color: #a8071a; background-color: #fff1f0; border-color: #ffa39e; }
+    .verdict-undersized { color: #874d00; background-color: #fffbe6; border-color: #ffd666; }
+    .verdict-oversized { color: #531dab; background-color: #f9f0ff; border-color: #d3adf7; }
+    .verdict-fits { color: #135200; background-color: #f6ffed; border-color: #b7eb8f; }
+    .verdict-unknown { color: #434343; background-color: #f5f5f5; border-color: #d9d9d9; }
+  }
+}
+
+:host {
+  display: inline-block;
+  max-width: 100%;
+}
+
+.verdict {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 0 6px;
+  border: 1px solid;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 20px;
+  white-space: nowrap;
+  cursor: help;
+
+  @include viz.focus-ring;
+
+  &.so-far {
+    border-style: dashed;
+  }
+
+  .suffix {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@include verdict-colors(false);
+
+:host-context(.night) {
+  @include verdict-colors(true);
+}
+
+:host(.dark) {
+  @include verdict-colors(true);
+}

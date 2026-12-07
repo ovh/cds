@@ -1,28 +1,33 @@
-@if (projectv1) {
-  <a [routerLink]="['/project', project.key]" [class.active]="homeActive">
-    <button nz-button nzType="text" nzSize="large" nzBlock aria-label="Project home">
-      <span nz-icon nzType="home" nzTheme="outline" aria-hidden="true"></span>
-    </button>
-  </a>
-}
+<a [routerLink]="['/project', project.key, 'run']" routerLinkActive="active" title="Workflow runs">
+  <button nz-button nzType="text" nzSize="large" nzBlock aria-label="Workflow runs" (click)="clickActivity($event, 'run')">
+    <span nz-icon nzType="play-circle" nzTheme="outline" aria-hidden="true"></span>
+  </button>
+</a>
 <a [routerLink]="['/project', project.key, 'explore']" routerLinkActive="active" title="Explore">
   <button nz-button nzType="text" nzSize="large" nzBlock aria-label="Explore" (click)="clickActivity($event, 'explore')">
     <span nz-icon nzType="folder" nzTheme="outline" aria-hidden="true"></span>
   </button>
-  @if (projectv1) {
-    <div class="label">v2</div>
-  }
 </a>
-<a [routerLink]="['/project', project.key, 'run']" routerLinkActive="active" title="Workflow V2 run list">
-  <button nz-button nzType="text" nzSize="large" nzBlock aria-label="Workflow V2 run list" (click)="clickActivity($event, 'run')">
-    <span nz-icon nzType="play-circle" nzTheme="outline" aria-hidden="true"></span>
-  </button>
-  @if (projectv1) {
-    <div class="label">v2</div>
-  }
-</a>
+<div class="separator" role="separator"></div>
+@if (resourcesEnabled) {
+  <a [routerLink]="['/project', project.key, 'resources']" routerLinkActive="active" title="Resources used by the jobs">
+    <button nz-button nzType="text" nzSize="large" nzBlock aria-label="Resources used by the jobs">
+      <span nz-icon nzType="dashboard" nzTheme="outline" aria-hidden="true"></span>
+    </button>
+  </a>
+}
 <a [routerLink]="['/project', project.key, 'settings']" routerLinkActive="active" title="Project settings">
   <button nz-button nzType="text" nzSize="large" nzBlock aria-label="Project settings">
     <span nz-icon nzType="setting" nzTheme="outline" aria-hidden="true"></span>
   </button>
 </a>
+@if (projectv1) {
+  <div class="separator" role="separator"></div>
+  <a [routerLink]="['/project', project.key, 'legacy']" [class.active]="legacyActive"
+    title="Legacy: workflows, applications, pipelines and environments of CDS v1">
+    <button nz-button nzType="text" nzSize="large" nzBlock aria-label="Legacy (v1)">
+      <span nz-icon nzType="share-alt" nzTheme="outline" aria-hidden="true"></span>
+    </button>
+    <div class="label" aria-hidden="true">v1</div>
+  </a>
+}

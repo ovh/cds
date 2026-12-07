@@ -1,0 +1,225 @@
+<div class="wrapper">
+  <app-breadcrumb [path]="path"></app-breadcrumb>
+  <app-scrollview class="scrollview">
+    <div class="content">
+      <h2 class="cds-sr-only">Worker capacity</h2>
+      <div class="toolbar">
+        <p class="intro">Why not more workers: the limits of each hatchery, what its running jobs make of them, and the
+          jobs themselves. Refreshed every 30 seconds.</p>
+        <button nz-button nzSize="small" [nzLoading]="loading" (click)="load()" title="Refresh the hatcheries"
+          aria-label="Refresh the hatcheries"><span nz-icon nzType="reload" aria-hidden="true"></span></button>
+      </div>
+
+      @if (loaded && cards.length === 0) {
+        <nz-empty nzNotFoundContent="No hatchery reported its capacity"></nz-empty>
+      }
+
+      <div nz-row [nzGutter]="[16, 16]">
+        @for (card of cards; track trackCard(card)) {
+          <div nz-col class="cell" [nzXs]="24" [nzLg]="12" [nzXl]="8" [nzXXl]="6">
+            <nz-card class="hatchery" nzSize="small" [class.declining]="card.declining" [nzTitle]="cardTitle">
+              <ng-template #cardTitle>
+                <div class="card-title">
+                  <h3 [id]="'hatchery-' + card.view.hatchery_id" [title]="card.view.hatchery_name">{{card.view.hatchery_name}}</h3>
+                  @if (card.view.capacity) {
+                    <nz-tag>{{card.view.capacity.model_type}}</nz-tag>
+                  }
+                </div>
+              </ng-template>
+
+              <section class="card-body" [attr.aria-labelledby]="'hatchery-' + card.view.hatchery_id">
+                <div class="where">
+                  @if (card.view.capacity) {
+                    <span class="region"><span nz-icon nzType="environment" nzTheme="outline" aria-hidden="true"></span>
+                      <span class="cds-sr-only">region </span>{{card.view.capacity.region}}</span>
+                  }
+                  @if (card.view.updated) {
+                    <span>updated <app-date-from-now [value]="card.view.updated"></app-date-from-now></span>
+                  }
+                </div>
+
+                @if (card.declining) {
+                  <nz-alert class="declining-alert" nzType="warning" nzShowIcon
+                    [nzMessage]="'Declining jobs: ' + card.declining + ' reached'"></nz-alert>
+                }
+
+                @if (!card.view.capacity) {
+                  <div class="muted">No capacity reported</div>
+                } @else {
+                  @for (m of card.meters; track m.key) {
+                    <app-capacity-meter [label]="m.label" [value]="m.value" [percent]="m.percent"
+                      [unlimited]="m.unlimited" [reached]="m.reached" [over]="m.over" [caption]="m.caption"></app-capacity-meter>
+                  }
+                  @if (card.groups.length > 0) {
+                    <div class="groups" role="group" [attr.aria-label]="card.groupsTitle + ' of ' + card.view.hatchery_name">
+                      <div class="groups-title">{{card.groupsTitle}}</div>
+                      @for (g of card.groups; track g.name) {
+                        <div class="group">
+                          <div class="group-head">
+                            <span class="group-name" [title]="g.name">{{g.name}}</span>
+                            <span class="group-value">{{g.value}}</span>
+                          </div>
+                          @if (g.segments) {
+                            <div class="stack" aria-hidden="true">
+                              @for (s of g.segments; track s.kind) {
+                                <span class="segment" [ngClass]="'k-' + s.kind" [style.flex-basis.%]="s.percent"></span>
+                              }
+                            </div>
+                          }
+                          <div class="group-detail">
+                            @for (p of g.parts; track p.kind) {
+                              <span class="part">@if (g.segments) {<span class="swatch" [ngClass]="'k-' + p.kind" aria-hidden="true"></span>}{{p.label}}</span>
+                            }
+                            @if (g.size) {
+                              <span class="part">{{g.size}}</span>
+                            }
+                            @if (g.status) {
+                              <span class="group-status"><span nz-icon [nzType]="g.over ? 'close-circle' : 'warning'"
+                                nzTheme="outline" aria-hidden="true"></span>{{g.status}}</span>
+                            }
+                          </div>
+                        </div>
+                      }
+                    </div>
+                  }
+                  <div class="usage">
+                    @if (card.view.jobs?.length > 0) {
+                      @if (card.cpu) {
+                        <app-capacity-meter label="CPU of the running jobs" [value]="card.cpu.value + ' vCPU'"
+                          [percent]="card.cpu.percent" [usage]="true" [caption]="card.cpu.caption"></app-capacity-meter>
+                      }
+                      @if (card.memory) {
+                        <app-capacity-meter label="Memory of the running jobs" [value]="card.memory.value"
+                          [percent]="card.memory.percent" [usage]="true" [caption]="card.memory.caption"></app-capacity-meter>
+                      }
+                      <app-resource-verdict-bar [verdicts]="card.verdicts" unit="running jobs" [soFar]="true"></app-resource-verdict-bar>
+                      <button nz-button nzType="link" nzSize="small" class="jobs-link" type="button" (click)="showJobs(card)">
+                        {{card.view.jobs.length}} running job{{card.view.jobs.length > 1 ? 's' : ''}}
+                      </button>
+                    } @else {
+                      <div class="muted">No running job</div>
+                    }
+                  </div>
+                }
+              </section>
+            </nz-card>
+          </div>
+        }
+      </div>
+    </div>
+  </app-scrollview>
+
+  <nz-drawer nzPlacement="right" [nzWidth]="1000" [nzVisible]="!!jobsCard" (nzOnClose)="closeJobs()"
+    [nzTitle]="jobsCard ? 'Running jobs of ' + jobsCard.view.hatchery_name : ''">
+    <ng-container *nzDrawerContent>
+      @if (jobsCard) {
+        <div class="worker-capacity-drawer">
+        <nz-table #jobsTable [nzData]="jobsCard.view.jobs" nzSize="small" nzShowSizeChanger
+          [nzPageSizeOptions]="jobsPageSizeOptions" [(nzPageIndex)]="jobsPageIndex" [(nzPageSize)]="jobsPageSize"
+          [nzShowTotal]="jobsTotal">
+          <thead>
+            <tr>
+              <th scope="col" [nzSortFn]="jobsSortFns.project" [nzSortDirections]="jobsSortDirections"
+                [nzSortOrder]="jobsSortOrder('project')" (nzSortOrderChange)="jobsSortChange('project', $event)" [attr.aria-sort]="jobsAriaSort('project')"
+                tabindex="0" (keydown.enter)="jobsSortFromKeyboard('project', $event)" (keydown.space)="jobsSortFromKeyboard('project', $event)">
+                Project
+              </th>
+              <th scope="col" [nzSortFn]="jobsSortFns.workflow" [nzSortDirections]="jobsSortDirections"
+                [nzSortOrder]="jobsSortOrder('workflow')" (nzSortOrderChange)="jobsSortChange('workflow', $event)" [attr.aria-sort]="jobsAriaSort('workflow')"
+                tabindex="0" (keydown.enter)="jobsSortFromKeyboard('workflow', $event)" (keydown.space)="jobsSortFromKeyboard('workflow', $event)">
+                Workflow
+              </th>
+              <th scope="col" [nzSortFn]="jobsSortFns.job" [nzSortDirections]="jobsSortDirections"
+                [nzSortOrder]="jobsSortOrder('job')" (nzSortOrderChange)="jobsSortChange('job', $event)" [attr.aria-sort]="jobsAriaSort('job')"
+                tabindex="0" (keydown.enter)="jobsSortFromKeyboard('job', $event)" (keydown.space)="jobsSortFromKeyboard('job', $event)">
+                Job
+              </th>
+              <th scope="col" [nzSortFn]="jobsSortFns.flavor" [nzSortDirections]="jobsSortDirections"
+                [nzSortOrder]="jobsSortOrder('flavor')" (nzSortOrderChange)="jobsSortChange('flavor', $event)" [attr.aria-sort]="jobsAriaSort('flavor')"
+                tabindex="0" (keydown.enter)="jobsSortFromKeyboard('flavor', $event)" (keydown.space)="jobsSortFromKeyboard('flavor', $event)">
+                Flavor
+              </th>
+              <th scope="col" class="number" [nzSortFn]="jobsSortFns.cpu" [nzSortDirections]="jobsSortDirections"
+                [nzSortOrder]="jobsSortOrder('cpu')" (nzSortOrderChange)="jobsSortChange('cpu', $event)" [attr.aria-sort]="jobsAriaSort('cpu')"
+                tabindex="0" (keydown.enter)="jobsSortFromKeyboard('cpu', $event)" (keydown.space)="jobsSortFromKeyboard('cpu', $event)">
+                CPU now / peak
+              </th>
+              <th scope="col" class="number" [nzSortFn]="jobsSortFns.memory" [nzSortDirections]="jobsSortDirections"
+                [nzSortOrder]="jobsSortOrder('memory')" (nzSortOrderChange)="jobsSortChange('memory', $event)" [attr.aria-sort]="jobsAriaSort('memory')"
+                tabindex="0" (keydown.enter)="jobsSortFromKeyboard('memory', $event)" (keydown.space)="jobsSortFromKeyboard('memory', $event)">
+                Memory now / peak
+              </th>
+              <th scope="col" [nzSortFn]="jobsSortFns.verdict" [nzSortDirections]="jobsSortDirections"
+                [nzSortOrder]="jobsSortOrder('verdict')" (nzSortOrderChange)="jobsSortChange('verdict', $event)" [attr.aria-sort]="jobsAriaSort('verdict')"
+                tabindex="0" (keydown.enter)="jobsSortFromKeyboard('verdict', $event)" (keydown.space)="jobsSortFromKeyboard('verdict', $event)">
+                Verdict so far
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (job of jobsTable.data; track job.run_job_id) {
+              <tr>
+                <td>{{job.project_key}}</td>
+                <td>
+                  <a [routerLink]="['/project', job.project_key, 'run', job.workflow_run_id]"
+                    [title]="job.vcs_server + '/' + job.repository + '/' + job.workflow_name + ' #' + job.run_number">
+                    {{job.workflow_name}} #{{job.run_number}}</a>
+                </td>
+                <td>
+                  <a [routerLink]="['/project', job.project_key, 'run', job.workflow_run_id]"
+                    [queryParams]="{'panel': 'job:' + job.run_job_id}">{{job.job_id}}</a>
+                </td>
+                <td>
+                  <div class="flavor">
+                    @if (flavorChanged(job)) {
+                      <span title="Flavor requested">{{job.allocation.flavor_requested}}</span>
+                      <span aria-hidden="true">→</span><span class="cds-sr-only">provisioned as</span>
+                      <span title="Flavor provisioned">{{job.allocation.flavor}}</span>
+                    } @else if (job.allocation?.flavor || job.allocation?.flavor_requested || job.flavor) {
+                      <span>{{job.allocation?.flavor || job.allocation?.flavor_requested || job.flavor}}</span>
+                    }
+                    @if (job.allocation?.default) {
+                      <app-default-size-tag></app-default-size-tag>
+                    }
+                  </div>
+                  @if (job.allocation?.vcpu || memoryAllocated(job)) {
+                    <div class="muted small">
+                      @if (job.allocation?.vcpu) {
+                        {{format.cores(job.allocation.vcpu)}} vCPU
+                      }
+                      @if (job.allocation?.vcpu && memoryAllocated(job)) {
+                        ·
+                      }
+                      @if (memoryAllocated(job)) {
+                        {{format.bytes(memoryAllocated(job))}}
+                      }
+                    </div>
+                  }
+                </td>
+                <td class="number">
+                  @if (job.usage) {
+                    {{format.cores(job.usage.cpu_current)}} / {{format.cores(job.usage.cpu_max)}}
+                  } @else {
+                    <span class="muted">–</span>
+                  }
+                </td>
+                <td class="number">
+                  @if (job.usage) {
+                    {{format.bytes(job.usage.memory_current)}} / {{format.bytes(job.usage.memory_peak)}}
+                  } @else {
+                    <span class="muted">–</span>
+                  }
+                </td>
+                <td>
+                  <app-resource-verdict [verdict]="job.verdict" [soFar]="true"></app-resource-verdict>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </nz-table>
+        <ng-template #jobsTotal let-total let-range="range">{{range[0]}}–{{range[1]}} of {{total}} running jobs</ng-template>
+        </div>
+      }
+    </ng-container>
+  </nz-drawer>
+</div>

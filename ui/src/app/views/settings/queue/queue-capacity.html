@@ -1,0 +1,53 @@
+<div class="section-header">
+  <h3 id="queue-capacity-title">Where jobs wait
+    <app-info-tip text="Capacity of the hatcheries per region and model type. CPU used: the share of the vCPU allocated to the running jobs that they use"></app-info-tip></h3>
+</div>
+
+<section aria-labelledby="queue-capacity-title">
+  @if (!loaded) {
+    <div class="pending" role="status">Reading the capacity of the regions…</div>
+  } @else if (cards.length === 0) {
+    <nz-empty nzNotFoundImage="simple" nzNotFoundContent="No capacity reported for the regions you can see"></nz-empty>
+  } @else {
+    <div nz-row [nzGutter]="[16, 16]">
+      @for (card of cards; track trackCard(card)) {
+        <div nz-col class="cell" [nzXs]="12" [nzSm]="8" [nzMd]="6" [nzLg]="4">
+          <nz-card class="capacity" nzSize="small" [nzTitle]="cardTitle" [class.declining]="card.declining">
+            <ng-template #cardTitle>
+              <h4 class="card-title">
+                <span>{{card.capacity.region}}</span>
+                <span class="separator" aria-hidden="true">·</span>
+                <span>{{card.capacity.model_type}}</span>
+              </h4>
+            </ng-template>
+
+            <div class="body">
+              <div class="waiting"><span class="waiting-count">{{card.capacity.jobs_waiting}}</span> job{{card.capacity.jobs_waiting === 1 ? '' : 's'}} waiting for a worker</div>
+
+              @if (card.noHatchery) {
+                <div class="no-hatchery"><span nz-icon nzType="stop" nzTheme="outline" aria-hidden="true"></span>No hatchery reporting</div>
+              } @else {
+                <div class="supply-caption">Capacity</div>
+                @if (card.declining) {
+                  <nz-alert nzType="warning" nzShowIcon [nzMessage]="'Hatcheries declining jobs: ' + card.declining + ' reached'"></nz-alert>
+                }
+
+                <app-capacity-meter [inline]="true" label="Workers" [value]="card.workers.value" [percent]="card.workers.percent"
+                  [unlimited]="card.workers.unlimited" [reached]="card.workers.reached" [over]="card.workers.over"></app-capacity-meter>
+                @if (card.vcpu) {
+                  <app-capacity-meter [inline]="true" label="vCPU" [value]="card.vcpu.value" [percent]="card.vcpu.percent"
+                    [unlimited]="card.vcpu.unlimited" [reached]="card.vcpu.reached" [over]="card.vcpu.over"></app-capacity-meter>
+                }
+                @if (card.efficiency) {
+                  <app-capacity-meter [inline]="true" label="CPU used" [value]="card.efficiency.value"
+                    [percent]="card.efficiency.percent" [usage]="true" [caption]="cpuUsedCaption"
+                    [title]="cpuUsedCaption"></app-capacity-meter>
+                }
+              }
+            </div>
+          </nz-card>
+        </div>
+      }
+    </div>
+  }
+</section>

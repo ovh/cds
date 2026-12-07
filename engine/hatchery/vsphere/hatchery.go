@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"sort"
 	"strings"
 	"time"
 
@@ -31,6 +32,8 @@ func New() *HatcheryVSphere {
 }
 
 var _ hatchery.InterfaceWithModels = new(HatcheryVSphere)
+var _ hatchery.InterfaceWithCapacity = new(HatcheryVSphere)
+var _ hatchery.InterfaceWithLimitsReached = new(HatcheryVSphere)
 
 // Init cdsclient config.
 func (h *HatcheryVSphere) Init(config interface{}) (cdsclient.ServiceConfig, error) {
@@ -283,6 +286,7 @@ func (h *HatcheryVSphere) CanAllocateResources(ctx context.Context, model sdk.Wo
 		// Graceful degradation: continue to static limits if Resource Pool check fails
 	} else if !canFit {
 		log.Info(ctx, "CanAllocateResources> Resource Pool capacity insufficient for %d vCPUs, %d MB", nextCPUs, nextMemoryMB)
+		hatchery.RecordLimitReached(h, sdk.HatcheryLimitProvider)
 		return false, nil
 	}
 
@@ -294,6 +298,7 @@ func (h *HatcheryVSphere) CanAllocateResources(ctx context.Context, model sdk.Wo
 		if usedCPUs+nextCPUs > h.Config.MaxCPUs {
 			log.Info(ctx, "CanAllocateResources> CPU limit reached: %d + %d > %d",
 				usedCPUs, nextCPUs, h.Config.MaxCPUs)
+			hatchery.RecordLimitReached(h, sdk.HatcheryLimitVCPU)
 			return false, nil
 		}
 
@@ -306,6 +311,7 @@ func (h *HatcheryVSphere) CanAllocateResources(ctx context.Context, model sdk.Wo
 				if needed > available {
 					log.Info(ctx, "CanAllocateResources> starvation prevention: need %d CPUs (%d + %d×%d reserve) but only %d available",
 						needed, nextCPUs, h.Config.CountSmallerFlavorToKeep, smallerCPUs, available)
+					hatchery.RecordLimitReached(h, sdk.HatcheryLimitVCPU)
 					return false, nil
 				}
 			}
@@ -317,11 +323,63 @@ func (h *HatcheryVSphere) CanAllocateResources(ctx context.Context, model sdk.Wo
 		if usedMemoryMB+nextMemoryMB > h.Config.MaxMemoryMB {
 			log.Info(ctx, "CanAllocateResources> Memory limit reached: %d + %d > %d",
 				usedMemoryMB, nextMemoryMB, h.Config.MaxMemoryMB)
+			hatchery.RecordLimitReached(h, sdk.HatcheryLimitMemory)
 			return false, nil
 		}
 	}
 
 	return true, nil
+}
+
+// ResourceCapacity counts vCPU and memory as countAllocatedResources does, and groups the VMs by flavor.
+// The Resource Pool limit is left out: it is shared with other VMs and its CPU is in MHz.
+func (h *HatcheryVSphere) ResourceCapacity(ctx context.Context) (hatchery.ResourceCapacity, error) {
+	c := hatchery.ResourceCapacity{
+		MaxVCPU:   int64(h.Config.MaxCPUs),
+		MaxMemory: int64(h.Config.MaxMemoryMB) * 1024 * 1024,
+		GroupedBy: sdk.HatcheryCapacityByFlavor,
+	}
+	groups := map[string]*sdk.HatcheryCapacityGroup{}
+	for _, s := range h.getRawVMs(ctx) {
+		annot := getVirtualMachineCDSAnnotation(ctx, s)
+		if annot == nil || annot.HatcheryName != h.Name() || annot.Model {
+			continue
+		}
+		cpus, memoryMB := int(s.Summary.Config.NumCpu), int(s.Summary.Config.MemorySizeMB)
+		name := h.flavorName(cpus, memoryMB)
+		g, ok := groups[name]
+		if !ok {
+			g = &sdk.HatcheryCapacityGroup{Name: name, Counts: map[string]int64{}}
+			groups[name] = g
+		}
+		if annot.Provisioning {
+			g.Counts[sdk.HatcheryCapacityProvisioned]++
+		} else {
+			g.Counts[sdk.HatcheryCapacityWorker]++
+		}
+		if s.Summary.Runtime.PowerState == types.VirtualMachinePowerStatePoweredOff {
+			continue
+		}
+		g.VCPU += int64(cpus)
+		g.Memory += int64(memoryMB) * 1024 * 1024
+		c.VCPU += int64(cpus)
+		c.Memory += int64(memoryMB) * 1024 * 1024
+	}
+	for _, g := range groups {
+		c.Groups = append(c.Groups, *g)
+	}
+	sort.Slice(c.Groups, func(i, j int) bool { return c.Groups[i].Name < c.Groups[j].Name })
+	return c, nil
+}
+
+// flavorName names a VM by the configured flavor of its size, or by its size.
+func (h *HatcheryVSphere) flavorName(cpus, memoryMB int) string {
+	for _, f := range h.Config.Flavors {
+		if f.CPUs == cpus && f.MemoryMB == memoryMB {
+			return f.Name
+		}
+	}
+	return fmt.Sprintf("%d vCPU, %d MB", cpus, memoryMB)
 }
 
 // countAllocatedResources returns the total vCPUs and memory (MB) currently allocated

@@ -172,7 +172,7 @@ export class WorkflowComponent implements OnInit, OnDestroy {
                 this.loading = true;
                 this._store.dispatch(new GetWorkflow({ projectKey, workflowName }))
                     .pipe(finalize(() => this.loading = false))
-                    .subscribe(null, () => this._router.navigate(['/project', projectKey]));
+                    .subscribe(null, () => this._router.navigate(['/project', projectKey, 'legacy']));
             }
         });
 

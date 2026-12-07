@@ -38,7 +38,11 @@ func (h *HatcherySwarm) createNetwork(ctx context.Context, dockerClient *dockerC
 			"worker_net": name,
 		},
 	})
-	return err
+	if err != nil {
+		dockerClient.checkAnswer(ctx, err)
+		return spawnError(sdk.WrapError(err, "unable to create network %s on %s", name, dockerClient.name), "unable to create network %s", name)
+	}
+	return nil
 }
 
 type containerArgs struct {
@@ -47,7 +51,9 @@ type containerArgs struct {
 	labels                             map[string]string
 	memory                             int64
 	memorySwap                         int64
-	entryPoint                         strslice.StrSlice
+	// cpu is in cores, 0 meaning no limit.
+	cpu        float64
+	entryPoint strslice.StrSlice
 }
 
 // shortcut to create+start(=run) a container
@@ -59,11 +65,8 @@ func (h *HatcherySwarm) createAndStartContainer(ctx context.Context, dockerClien
 	ctx, end := telemetry.Span(ctx, "swarm.createAndStartContainer", telemetry.Tag(telemetry.TagWorker, cArgs.name))
 	defer end()
 
-	//Memory is set to 1GB by default
-	if cArgs.memory <= 4 {
-		cArgs.memory = 1024
-	}
-	log.Info(ctx, "create container %s on %s from %s (memory=%dMB)", cArgs.name, dockerClient.name, cArgs.image, cArgs.memory)
+	cArgs.memory = containerMemoryMB(cArgs.memory)
+	log.Info(ctx, "create container %s on %s from %s (memory=%dMB, cpu=%v)", cArgs.name, dockerClient.name, cArgs.image, cArgs.memory, cArgs.cpu)
 
 	var exposedPorts nat.PortSet
 
@@ -84,6 +87,9 @@ func (h *HatcherySwarm) createAndStartContainer(ctx context.Context, dockerClien
 	hostConfig.Resources = container.Resources{
 		Memory:     cArgs.memory * 1024 * 1024, //from MB to B
 		MemorySwap: cArgs.memorySwap,
+	}
+	if cArgs.cpu > 0 {
+		hostConfig.Resources.NanoCPUs = int64(cArgs.cpu * 1e9)
 	}
 	if len(h.Config.ExtraHosts) > 0 {
 		hostConfig.ExtraHosts = h.Config.ExtraHosts
@@ -130,7 +136,8 @@ func (h *HatcherySwarm) createAndStartContainer(ctx context.Context, dockerClien
 			spawnMsg := sdk.SpawnMsgNew(*sdk.MsgSpawnInfoHatcheryEndDockerPullErr, h.Name(), cArgs.image, dockerClient.userError(err))
 			hatchery.SendSpawnInfo(ctx, h, spawnArgs.JobID, spawnMsg)
 		}
-		return sdk.WrapError(err, "unable to pull image %s on %s", cArgs.image, dockerClient.name)
+		dockerClient.checkAnswer(ctx, err)
+		return spawnError(sdk.WrapError(err, "unable to pull image %s on %s", cArgs.image, dockerClient.name), "unable to pull image %s", cArgs.image)
 	}
 	next()
 
@@ -150,17 +157,32 @@ func (h *HatcherySwarm) createAndStartContainer(ctx context.Context, dockerClien
 	c, err := dockerClient.ContainerCreate(ctx, config, hostConfig, networkingConfig, nil, name)
 	if err != nil {
 		next()
-		return sdk.WrapError(err, "unable to create container %s on %s", name, dockerClient.name)
+		dockerClient.checkAnswer(ctx, err)
+		return spawnError(sdk.WrapError(err, "unable to create container %s on %s", name, dockerClient.name), "unable to create container %s", name)
 	}
 	next()
 
 	_, next = telemetry.Span(ctx, "swarm.dockerClient.ContainerStart", telemetry.Tag(telemetry.TagWorker, cArgs.name), telemetry.Tag("network", fmt.Sprintf("%v", networkingConfig)))
 	if err := dockerClient.ContainerStart(ctx, c.ID, container.StartOptions{}); err != nil {
 		next()
-		return sdk.WrapError(err, "unable to start container on %s: %s", dockerClient.name, sdk.StringFirstN(c.ID, 12))
+		dockerClient.checkAnswer(ctx, err)
+		return spawnError(sdk.WrapError(err, "unable to start container %s on %s: %s", name, dockerClient.name, sdk.StringFirstN(c.ID, 12)), "unable to start container %s", name)
 	}
 	next()
+	dockerClient.answered()
 	return nil
+}
+
+const msgEngineNoAnswer = "the docker engine did not answer"
+
+// spawnError keeps err for the hatchery logs and gives the job infos a message without the docker error, which can
+// tell about the engine host. An engine that did not answer makes it a sdk.ErrServiceUnavailable, so that the job is
+// released without counting as a failed attempt.
+func spawnError(err error, format string, args ...interface{}) error {
+	if engineUnresponsive(err) {
+		return sdk.NewErrorWithStack(err, sdk.Error{ID: sdk.ErrServiceUnavailable.ID, Status: sdk.ErrServiceUnavailable.Status, Message: msgEngineNoAnswer})
+	}
+	return sdk.NewErrorWithStack(err, sdk.Error{ID: sdk.ErrUnknownError.ID, Status: sdk.ErrUnknownError.Status, Message: fmt.Sprintf(format, args...)})
 }
 
 // userError returns the message shown in job infos for an error from the docker engine. An engine that does not answer
@@ -169,7 +191,7 @@ func (c *dockerClient) userError(err error) string {
 	cause := sdk.Cause(err)
 	var urlErr *url.Error
 	if errors.As(cause, &urlErr) || docker.IsErrConnectionFailed(cause) {
-		return "the docker engine did not answer"
+		return msgEngineNoAnswer
 	}
 	msg := cause.Error()
 	if u, err := url.Parse(c.DaemonHost()); err == nil && u.Hostname() != "" {

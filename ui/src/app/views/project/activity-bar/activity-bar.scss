@@ -48,11 +48,23 @@
       text-align: center;
       color: common.$darkTheme_grey_6;
       border-radius: 10px;
+      pointer-events: none;
 
       :host-context(.night) & {
         background-color: common.$greyBackground;
         color: common.$darkBackground;
       }
+    }
+  }
+
+  .separator {
+    width: 24px;
+    height: 1px;
+    margin: 8px auto;
+    background-color: #d9d9d9;
+
+    :host-context(.night) & {
+      background-color: #434343;
     }
   }
 

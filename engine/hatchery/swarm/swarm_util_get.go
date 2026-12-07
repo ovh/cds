@@ -42,6 +42,7 @@ func (h *HatcherySwarm) getContainers(ctx context.Context, dockerClient *dockerC
 
 	cs, err := dockerClient.ContainerList(ctx, options)
 	if err != nil {
+		dockerClient.checkAnswer(ctx, err)
 		return nil, sdk.WrapError(err, "unable to list containers on %s", dockerClient.name)
 	}
 

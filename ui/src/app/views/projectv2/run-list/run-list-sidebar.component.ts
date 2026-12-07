@@ -21,6 +21,8 @@ import { CdkDragDrop, moveItemInArray } from '@angular/cdk/drag-drop';
 import { NzMessageService } from 'ng-zorro-antd/message';
 import { ErrorUtils } from 'app/shared/error.utils';
 import { FilterText } from 'app/shared/input/input-filter.component';
+import { Bookmark, BookmarkType } from 'app/model/bookmark.model';
+import { BookmarkState } from 'app/store/bookmark.state';
 
 @Component({
     standalone: false,
@@ -48,6 +50,13 @@ export class ProjectV2RunListSidebarComponent implements OnInit, OnDestroy {
 		order: number
 	}> = [];
 	canManage: boolean = false;
+	bookmarksSubscription: Subscription;
+	bookmarks: Array<{
+		id: string
+		label: string
+		path: string
+		params: { [key: string]: any }
+	}> = [];
 
 	constructor(
 		private _cd: ChangeDetectorRef,
@@ -95,6 +104,20 @@ export class ProjectV2RunListSidebarComponent implements OnInit, OnDestroy {
 			this._cd.markForCheck();
 		});
 
+		this.bookmarksSubscription = this._store.select(BookmarkState.state).subscribe(s => this.applyBookmarks(s.all));
+
+		this._cd.markForCheck();
+	}
+
+	/** The workflow bookmarks of the project, as run list filters. */
+	private applyBookmarks(all: Array<Bookmark>): void {
+		const prefix = `${this.project.key}/`;
+		this.bookmarks = (all ?? [])
+			.filter(b => b.type === BookmarkType.Workflow && b.id.startsWith(prefix))
+			.map(b => {
+				const path = b.id.substring(prefix.length);
+				return { id: b.id, label: b.label, path, params: { workflow: path } };
+			});
 		this._cd.markForCheck();
 	}
 

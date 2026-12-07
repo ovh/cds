@@ -1,0 +1,115 @@
+// Colours checked for colour vision deficiency separation on both themes, never used alone.
+:host {
+  display: inline-block;
+
+  nz-tag {
+    margin: 0;
+    cursor: help;
+  }
+}
+
+$waiting: #d48806;
+$scheduling: #08979c;
+$building: #1890ff;
+$waiting-dark: #ad6800;
+
+// The card renders in an overlay outside this component, hence ::ng-deep on the overlay class.
+::ng-deep .queue-timing-card .card {
+  font-size: 12px;
+  line-height: 1.5;
+  min-width: 240px;
+
+  .card-total {
+    margin-bottom: 4px;
+  }
+
+  .card-state {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+
+    .card-name {
+      flex: 0 0 72px;
+      padding-left: 10px;
+      position: relative;
+
+      &::before {
+        content: '';
+        position: absolute;
+        left: 0;
+        top: 50%;
+        width: 6px;
+        height: 6px;
+        margin-top: -3px;
+        border-radius: 50%;
+      }
+    }
+
+    .card-gauge {
+      flex: 1;
+      height: 4px;
+      border-radius: 2px;
+      background-color: rgba(140, 140, 140, .25);
+      overflow: hidden;
+
+      span {
+        display: block;
+        height: 100%;
+        border-radius: 2px;
+      }
+    }
+
+    .card-name.waiting::before,
+    .card-gauge span.waiting {
+      background-color: $waiting;
+    }
+
+    .card-name.scheduling::before,
+    .card-gauge span.scheduling {
+      background-color: $scheduling;
+    }
+
+    .card-name.building::before,
+    .card-gauge span.building {
+      background-color: $building;
+    }
+
+    .card-duration {
+      flex: 0 0 auto;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .card-share {
+      flex: 0 0 32px;
+      text-align: right;
+      opacity: .6;
+    }
+  }
+
+  .card-dates {
+    margin-top: 6px;
+    padding-top: 4px;
+    border-top: 1px solid rgba(140, 140, 140, .25);
+
+    .card-date {
+      display: flex;
+      flex-direction: row;
+      gap: 6px;
+
+      .card-date-label {
+        flex: 0 0 72px;
+        opacity: .6;
+      }
+    }
+  }
+}
+
+// The overlay is outside the host: the theme is read from the body class.
+::ng-deep body.night .queue-timing-card .card {
+
+  .card-state .card-name.waiting::before,
+  .card-state .card-gauge span.waiting {
+    background-color: $waiting-dark;
+  }
+}

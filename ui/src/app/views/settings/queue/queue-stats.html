@@ -1,0 +1,34 @@
+<div class="section-header">
+  <h3>{{heading}} <app-info-tip [text]="headingTip"></app-info-tip></h3>
+</div>
+
+<div class="groups">
+  @for (group of groups; track group.key) {
+    <div class="group" [class.narrow]="group.key === 'status' || group.key === 'region'">
+      <div class="group-label">{{group.label}} <app-info-tip [text]="group.tip"></app-info-tip></div>
+      <div class="rows-frame">
+        <div class="rows" #rows (scroll)="updateScroll(rows)">
+          @for (row of group.rows; track row.value) {
+            <a class="row" [routerLink]="[]" [queryParams]="paramsFor(group.key, row.value)"
+              queryParamsHandling="merge" [title]="(row.active ? 'Remove from the search: ' : 'Add to the search: ') + group.label + ' ' + row.value"
+              [class.active]="row.active" [attr.aria-current]="row.active ? 'true' : null">
+              @if (row.color) {
+                <nz-badge class="color" [nzColor]="row.color"></nz-badge>
+              }
+              <span class="name">{{row.value}}</span>
+              @if (row.active) {
+                <span class="cds-sr-only">, listed</span>
+              }
+              <span class="bar"><span [style.width]="row.width"></span></span>
+              <span class="count">{{row.count}}</span>
+            </a>
+          }
+          @if (group.rows.length === 0) {
+            <div class="row empty"><span class="name">nothing queued</span></div>
+          }
+        </div>
+        <span class="more-hint" nz-icon nzType="down" nzTheme="outline" aria-hidden="true"></span>
+      </div>
+    </div>
+  }
+</div>

@@ -44,6 +44,18 @@ func (s *Service) getReposHandler() service.Handler {
 			return sdk.WrapError(err, "Unable to get authorized client")
 		}
 
+		if query := QueryString(r, "q"); query != "" {
+			searcher, ok := client.(sdk.VCSRepoSearcher)
+			if !ok {
+				return sdk.NewErrorFrom(sdk.ErrNotImplemented, "repository search is not supported by %s", vcsAuth.Type)
+			}
+			repos, err := searcher.SearchRepos(ctx, query)
+			if err != nil {
+				return sdk.WrapError(err, "Unable to search repos")
+			}
+			return service.WriteJSON(w, repos, http.StatusOK)
+		}
+
 		repos, err := client.Repos(ctx)
 		if err != nil {
 			return sdk.WrapError(err, "Unable to get repos")

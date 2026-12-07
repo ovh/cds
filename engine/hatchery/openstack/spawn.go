@@ -32,7 +32,8 @@ func (h *HatcheryOpenstack) SpawnWorker(ctx context.Context, spawnArgs hatchery.
 	}
 
 	// Map the CDS size to the correct openstack flavor
-	flavorName := h.getFlavorName(spawnArgs.Model.GetFlavor(spawnArgs.Requirements, h.Config.DefaultFlavor))
+	flavorRequested := spawnArgs.Model.GetFlavor(spawnArgs.Requirements, h.Config.DefaultFlavor)
+	flavorName := h.getFlavorName(flavorRequested)
 
 	// Get flavor for target model
 	flavor, err := h.flavor(flavorName)
@@ -152,6 +153,9 @@ func (h *HatcheryOpenstack) SpawnWorker(ctx context.Context, spawnArgs hatchery.
 		"worker_model_path":          spawnArgs.Model.GetFullPath(),
 		"worker_model_last_modified": spawnArgs.Model.GetLastModified(),
 	}
+	if hatchery.IsJobV2Spawn(spawnArgs) {
+		meta[metadataRunJobID] = spawnArgs.JobID
+	}
 
 	maxTries := 3
 	for try := 1; try <= maxTries; try++ {
@@ -186,12 +190,27 @@ func (h *HatcheryOpenstack) SpawnWorker(ctx context.Context, spawnArgs hatchery.
 				log.Warn(ctx, "SpawnWorker> Unable to create server: name:%s flavor:%s image:%s metadata:%v networks:%s err:%v body:%s - Try %d/%d", spawnArgs.WorkerName, flavor.ID, imageID, meta, networks, err, r.Body, try, maxTries)
 				continue
 			}
+			if strings.Contains(err.Error(), "Quota exceeded") {
+				hatchery.RecordLimitReached(h, sdk.HatcheryLimitProvider)
+			}
 			return fmt.Errorf("SpawnWorker> Unable to create server: name:%s flavor:%s image:%s metadata:%v networks:%s err:%v body:%s", spawnArgs.WorkerName, flavor.ID, imageID, meta, networks, err, r.Body)
 		}
 		log.Debug(ctx, "SpawnWorker> Created Server ID: %s", server.ID)
 		break
 	}
+
+	hatchery.SendJobAllocation(ctx, h, spawnArgs, flavorAllocation(flavorRequested, flavor))
 	return nil
+}
+
+func flavorAllocation(flavorRequested string, flavor flavors.Flavor) sdk.V2JobResourceAllocation {
+	return sdk.V2JobResourceAllocation{
+		FlavorRequested: flavorRequested,
+		Flavor:          flavor.Name,
+		VCPU:            float64(flavor.VCPUs),
+		Memory:          int64(flavor.RAM) * 1024 * 1024,
+		Disk:            int64(flavor.Disk) * 1024 * 1024 * 1024,
+	}
 }
 
 func (h *HatcheryOpenstack) getFlavorName(flavorFromJob string) string {
@@ -212,6 +231,7 @@ func (h *HatcheryOpenstack) checkSpawnLimits(ctx context.Context, flavor flavors
 	existingServers := h.getServers(ctx)
 	// MaxWorker=0 means unlimited (Amendment B for vSphere hatchery)
 	if h.Configuration().Provision.MaxWorker > 0 && len(existingServers) >= h.Configuration().Provision.MaxWorker {
+		hatchery.RecordLimitReached(h, sdk.HatcheryLimitWorkers)
 		return sdk.WithStack(fmt.Errorf("MaxWorker limit (%d) reached", h.Configuration().Provision.MaxWorker))
 	}
 
@@ -226,6 +246,7 @@ func (h *HatcheryOpenstack) checkSpawnLimits(ctx context.Context, flavor flavors
 			}
 		}
 		if totalCPUsUsed+flavor.VCPUs > h.Config.MaxCPUs {
+			hatchery.RecordLimitReached(h, sdk.HatcheryLimitVCPU)
 			return sdk.WithStack(fmt.Errorf("MaxCPUs limit (%d) reached", h.Config.MaxCPUs))
 		}
 	}
@@ -239,6 +260,7 @@ func (h *HatcheryOpenstack) checkSpawnLimits(ctx context.Context, flavor flavors
 			minCPUsNeededToStart := flavor.VCPUs + h.Config.CountSmallerFlavorToKeep*smallerFlavor.VCPUs
 			countCPUsLeft := int(math.Max(.0, float64(h.Config.MaxCPUs-totalCPUsUsed))) // Set zero as min value in case that the limit changed and count of used greater than max count
 			if minCPUsNeededToStart > countCPUsLeft {
+				hatchery.RecordLimitReached(h, sdk.HatcheryLimitVCPU)
 				return sdk.WithStack(fmt.Errorf("CountSmallerFlavorToKeep limit reached, can't start model %s with flavor %s that requires %d CPUs. Smaller flavor is %s and need %d CPUs. There are currently %d/%d left CPUs",
 					model.GetFullPath(), flavor.Name, flavor.VCPUs, smallerFlavor.Name, smallerFlavor.VCPUs, countCPUsLeft, h.Config.MaxCPUs))
 			}

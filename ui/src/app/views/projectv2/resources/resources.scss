@@ -1,0 +1,245 @@
+@use '../../../shared/resource-viz/resource-viz' as viz;
+
+@include viz.host-tokens;
+@include viz.segmented;
+@include viz.readable-secondary-texts;
+
+:host {
+  display: block;
+  flex: 1;
+  height: 100%;
+  overflow-y: auto;
+  padding: 16px 24px 24px 24px;
+  color: var(--viz-text);
+}
+
+.page-header {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 24px;
+  margin-bottom: 16px;
+
+  .heading {
+    min-width: 0;
+  }
+
+  // The filters, then the period, on the right of the title.
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px 16px;
+  }
+
+  h2 {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+  }
+}
+
+.period {
+  flex: 0 0 auto;
+
+  @include viz.focus-ring;
+}
+
+.waste,
+.view {
+  @include viz.focus-ring;
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  row-gap: 8px;
+
+  nz-form-item:last-child {
+    margin-right: 0;
+  }
+
+  .select {
+    width: 200px;
+  }
+}
+
+.empty-card {
+  padding: 24px 0;
+}
+
+.charts {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr);
+  gap: 16px;
+  margin-bottom: 16px;
+
+  @media (max-width: 1180px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .chart {
+    min-width: 0;
+  }
+}
+
+.card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+// The content of the list title's tooltip, in the overlay.
+.tip {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+
+  dt {
+    font-weight: 600;
+  }
+
+  dd {
+    margin: 0;
+  }
+}
+
+.card-count {
+  color: var(--viz-text-secondary);
+  font-weight: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+// The last row of the table: what the list leaves out, and the switch to list it.
+.more {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+  color: var(--viz-text-secondary);
+  font-size: 12px;
+
+  button {
+    padding: 0;
+  }
+}
+
+// Set apart from the job rows above it.
+.more-row td {
+  background-color: var(--viz-hover);
+  text-align: center;
+}
+
+.more-empty {
+  display: flex;
+  justify-content: center;
+}
+
+// A card's legend, then its switch, in the title bar.
+.card-extra {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px 16px;
+}
+
+.legend {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--viz-text-secondary);
+
+  li {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .swatch {
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+
+    &.used {
+      background-color: var(--viz-used);
+    }
+
+    &.unused {
+      background-color: var(--viz-unused);
+      box-shadow: inset 0 0 0 1px var(--viz-unused-edge);
+    }
+  }
+}
+
+.table-wrapper {
+  overflow-x: auto;
+
+  @include viz.focus-ring;
+}
+
+th.number,
+td.number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.unit {
+  font-weight: normal;
+  font-size: 0.85em;
+  color: var(--viz-text-secondary);
+}
+
+th.group-head {
+  text-align: center;
+}
+
+th[tabindex]:focus-visible {
+  outline: 2px solid var(--viz-focus);
+  outline-offset: -2px;
+}
+
+td.group {
+  vertical-align: top;
+
+  .job {
+    font-weight: 500;
+  }
+
+  .group-totals {
+    font-size: 12px;
+    color: var(--viz-text-secondary);
+    white-space: nowrap;
+  }
+}
+
+tr.group-start > * {
+  border-top: 2px solid rgba(128, 128, 128, 0.45);
+}
+
+.alert {
+  color: var(--viz-alert-text);
+}
+
+.verdicts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}

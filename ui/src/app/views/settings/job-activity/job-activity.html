@@ -1,0 +1,23 @@
+<div class="wrapper">
+  <app-breadcrumb [path]="path"></app-breadcrumb>
+  <app-scrollview class="scrollview">
+    @if (forbidden) {
+      <nz-result nzStatus="403" nzTitle="Only open to administrators"
+        nzSubTitle="Job activity is only open to administrators, unless the configuration of CDS opens it to every user."></nz-result>
+    } @else {
+      <div class="content">
+        <h2 class="cds-sr-only">Job activity</h2>
+        <div class="toolbar">
+          <p class="intro">Every job of the regions you can see, whatever its project: how busy CDS is, and where jobs
+            wait. Refreshed every 30 seconds.
+            <app-info-tip text="Counted per state, and per region and model type, so that no project is named. Your own jobs are listed in the jobs queue"></app-info-tip></p>
+          <button nz-button nzSize="small" type="button" [nzLoading]="loading" (click)="refresh()" title="Refresh the overview"
+            aria-label="Refresh the overview"><span nz-icon nzType="reload" aria-hidden="true"></span></button>
+        </div>
+
+        <app-queue-lifecycle [counts]="overview ? (overview.by_status ?? []) : null"></app-queue-lifecycle>
+        <app-queue-capacity></app-queue-capacity>
+      </div>
+    }
+  </app-scrollview>
+</div>

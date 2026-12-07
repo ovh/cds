@@ -239,10 +239,12 @@ type HatcheryClient interface {
 
 type HatcheryServiceClient interface {
 	Heartbeat(ctx context.Context, mon *sdk.MonitoringStatus) error
+	HatcheryCapacity(ctx context.Context, capacity sdk.HatcheryCapacity) error
+	V2HatcheryJobResources(ctx context.Context, region, runJobID string, report sdk.V2JobResourceHatcheryReport) error
 	GetWorkerModel(ctx context.Context, projKey string, vcsIdentifier string, repoIdentifier string, workerModelName string, mods ...RequestModifier) (*sdk.V2WorkerModel, error)
 	V2HatcheryTakeJob(ctx context.Context, regionName string, jobRunID string) (*sdk.V2WorkflowRunJob, error)
 
-	V2HatcheryReleaseJob(ctx context.Context, regionName string, jobRunID string) error
+	V2HatcheryReleaseJob(ctx context.Context, regionName string, jobRunID string, mods ...RequestModifier) error
 	EntityGet(ctx context.Context, projKey string, vcsIdentifier string, repoIdentifier string, entityType string, entityName string, mods ...RequestModifier) (*sdk.Entity, error)
 	V2QueueClient
 	V2WorkerList(ctx context.Context) ([]sdk.V2Worker, error)
@@ -415,6 +417,7 @@ type V2WorkerClient interface {
 	V2WorkerRegister(ctx context.Context, authToken string, form sdk.WorkerRegistrationForm, region, runJobID string) (*sdk.V2Worker, error)
 	V2WorkerUnregister(ctx context.Context, region, runJobID string) error
 	V2WorkerRefresh(ctx context.Context, region, runJobID string) error
+	V2WorkerJobResources(ctx context.Context, region, runJobID string, usage sdk.V2JobResourceUsage) error
 	V2WorkerProjectGetKey(ctx context.Context, region, runJobID, keyName string, clear bool) (*sdk.ProjectKey, error)
 }
 
@@ -861,7 +864,7 @@ type AuthClient interface {
 	AuthConsumerCreateForUserAsAdmin(username string, request sdk.AuthUserConsumer) (sdk.AuthConsumerCreateResponse, error)
 	AuthSessionListByUser(username string) (sdk.AuthSessions, error)
 	AuthSessionDelete(username, id string) error
-	AuthSessionGet(id string) (sdk.AuthCurrentConsumerResponse, error)
+	AuthSessionGet(ctx context.Context, id string) (sdk.AuthCurrentConsumerResponse, error)
 	AuthMe() (sdk.AuthCurrentConsumerResponse, error)
 }
 

@@ -70,6 +70,10 @@ func (h *HatcheryKubernetes) killAwolWorkers(ctx context.Context) error {
 		}
 
 		if toDelete {
+			if runJobID, reason := podEndReason(pod); reason != "" {
+				hatchery.SendJobEndReason(ctx, h, runJobID, reason)
+			}
+
 			// If no annotation LabelServiceJobName, no services on pod
 			if annotations[hatchery.LabelServiceJobName] != "" {
 				labels[hatchery.LabelServiceJobName] = annotations[hatchery.LabelServiceJobName]

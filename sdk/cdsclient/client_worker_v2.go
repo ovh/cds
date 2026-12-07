@@ -93,3 +93,11 @@ func (c *client) V2WorkerUnregister(ctx context.Context, region, runJobID string
 	}
 	return nil
 }
+
+func (c *client) V2WorkerJobResources(ctx context.Context, region, runJobID string, usage sdk.V2JobResourceUsage) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	path := fmt.Sprintf("/v2/queue/%s/job/%s/worker/resources", region, runJobID)
+	_, err := c.PostJSON(ctx, path, &usage, nil)
+	return err
+}

@@ -1,0 +1,16 @@
+@use 'resource-viz' as viz;
+
+@include viz.host-tokens;
+@include viz.readable-secondary-texts;
+
+:host {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.container {
+  color: var(--viz-text-secondary);
+}

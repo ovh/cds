@@ -137,6 +137,19 @@ starting a new run is closed.
 
 ## 6 — Empty Results
 
+The run list is the home of a project. When the project has no run at all and no search is made, the
+empty state is a guide to a first run rather than a bare "no result": three steps — add a repository,
+add a workflow to it, start a run — with the one the project has reached highlighted and the action
+it calls for below them:
+
+- without a repository, adding one, for those allowed to manage the project; when no VCS server is
+  linked to the project yet, the way to link one first, from the legacy settings of the project;
+- with repositories but no workflow, where workflow files go and that pushes are analyzed;
+- with workflows that never ran, starting one.
+
+Each step also leads to the explore view. Finding out where the project stands is only a guide: if it
+fails, the plain empty state is shown.
+
 A search returning no run is often a dead end reached from the global search: the user picked a
 workflow that exists but has never run, and lands on an empty list.
 

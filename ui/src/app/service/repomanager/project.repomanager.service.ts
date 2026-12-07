@@ -27,9 +27,15 @@ export class RepoManagerService {
         return this._http.get<Repository[]>('/project/' + key + '/repositories_manager/' + repoManName + '/repos', { params });
     }
 
-    getV2Repositories(key: string, repoManName: string, sync: boolean): Observable<Repository[]> {
+    /**
+     * Get the repositories of the given repository manager, only those matching query when given.
+     */
+    getV2Repositories(key: string, repoManName: string, sync: boolean, query?: string): Observable<Repository[]> {
         let params = new HttpParams();
         params = params.append('synchronize', sync.toString());
+        if (query) {
+            params = params.append('q', query);
+        }
         return this._http.get<Repository[]>('/v2/project/' + key + '/repositories_manager/' + repoManName + '/repos', { params });
     }
 

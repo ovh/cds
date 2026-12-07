@@ -1,15 +1,18 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
-import { ActivatedRouteSnapshot, Router, RouterStateSnapshot } from '@angular/router';
+import { ActivatedRouteSnapshot, CanActivateFn, Router, RouterStateSnapshot, UrlTree } from '@angular/router';
 import { Store } from '@ngxs/store';
 import { LoadOpts } from 'app/model/project.model';
+import { FeatureService } from 'app/service/feature/feature.service';
 import { V2ProjectService } from 'app/service/projectv2/project.service';
 import { RouterService } from 'app/service/services.module';
+import { AuthenticationState } from 'app/store/authentication.state';
 import { SetCurrentProjectV2 } from 'app/store/project-v2.action';
 import { FetchProject } from 'app/store/project.action';
 import { ProjectState } from 'app/store/project.state';
-import { firstValueFrom, lastValueFrom, Observable, switchMap } from 'rxjs';
-import { map, filter, first, tap } from 'rxjs/operators';
+import { firstValueFrom, lastValueFrom, Observable, of, throwError } from 'rxjs';
+import { catchError, map, tap } from 'rxjs/operators';
+import { LEGACY_HOME_QUERY_PARAMS } from './project-navigation';
 
 @Injectable()
 export class ProjectGuard {
@@ -57,6 +60,26 @@ export class ProjectGuard {
     }
 }
 
+/** See project-navigation.md §2. */
+export const projectHomeGuard: CanActivateFn = (route: ActivatedRouteSnapshot, state: RouterStateSnapshot): UrlTree => {
+    const key = inject(RouterService).getRouteSnapshotParams({}, state.root)['key'];
+    const router = inject(Router);
+    if (LEGACY_HOME_QUERY_PARAMS.some(p => route.queryParams[p] !== undefined)) {
+        return router.createUrlTree(['/project', key, 'legacy'], { queryParams: route.queryParams });
+    }
+    return router.createUrlTree(['/project', key, 'run']);
+};
+
+/** See job-resource-report.md §4.1. */
+export const projectResourcesGuard: CanActivateFn = (route: ActivatedRouteSnapshot, state: RouterStateSnapshot): Observable<boolean | UrlTree> => {
+    const key = inject(RouterService).getRouteSnapshotParams({}, state.root)['key'];
+    const router = inject(Router);
+    const auth = inject(Store).selectSnapshot(AuthenticationState.summary);
+    return inject(FeatureService).isJobResourceReportVisible(key, auth).pipe(
+        map(visible => visible || router.createUrlTree(['/project', key]))
+    );
+};
+
 @Injectable()
 export class ProjectExistsGuard {
 
@@ -66,27 +89,25 @@ export class ProjectExistsGuard {
 
     constructor() { }
 
-    loadProject(state: RouterStateSnapshot): boolean {
-        const p = this._store.selectSnapshot(ProjectState.projectSnapshot);
-        if (!p) {
+    loadProject(state: RouterStateSnapshot): boolean | UrlTree {
+        if (!this._store.selectSnapshot(ProjectState.projectSnapshot)) {
             const params = this._routerService.getRouteSnapshotParams({}, state.root);
-            this._router.navigate([`/project/${params['key']}/explore`]);
-            return false;
+            return this._router.createUrlTree(['/project', params['key'], 'run']);
         }
-        return true;  // Always return true if project is loaded
+        return true;
     }
 
     canActivate(
         route: ActivatedRouteSnapshot,
         state: RouterStateSnapshot
-    ): Observable<boolean> | Promise<boolean> | boolean {
+    ): Observable<boolean | UrlTree> | Promise<boolean | UrlTree> | boolean | UrlTree {
         return this.loadProject(state);
     }
 
     canActivateChild(
         route: ActivatedRouteSnapshot,
         state: RouterStateSnapshot
-    ): Observable<boolean> | Promise<boolean> | boolean {
+    ): Observable<boolean | UrlTree> | Promise<boolean | UrlTree> | boolean | UrlTree {
         return this.loadProject(state);
     }
 }
@@ -99,39 +120,41 @@ export class ProjectV2Guard {
     _routerService = inject(RouterService);
     _v2ProjectService = inject(V2ProjectService);
 
-    constructor(
-        
-    ) { }
+    constructor() { }
 
-    loadProject(state: RouterStateSnapshot): Observable<boolean> {
-        const params = this._routerService.getRouteSnapshotParams({}, state.root);
+    loadProject(state: RouterStateSnapshot): Observable<boolean | UrlTree> {
+        const key = this._routerService.getRouteSnapshotParams({}, state.root)['key'];
 
-        return this._v2ProjectService.get(params['key'])
+        return this._v2ProjectService.get(key)
             .pipe(
-                tap((p) => this._store.dispatch(new SetCurrentProjectV2(p))),
+                // A project the user cannot read through the as-code permissions; other errors, such
+                // as a required MFA, are left to the error interceptor.
+                catchError(e => e instanceof HttpErrorResponse && (e.status === 403 || e.status === 404) ? of(null) : throwError(() => e)),
+                tap(p => this._store.dispatch(new SetCurrentProjectV2(p))),
                 map(p => {
-                    if (!p) {
-                        this._router.navigate([`/project/${params['key']}`]);
-                        return null;
+                    if (p) {
+                        return true;
                     }
-                    return true;
-                }),
-                filter(exists => exists),
-                first()
+                    // Only readable through the legacy permissions, see project-navigation.md §2
+                    if (this._store.selectSnapshot(ProjectState.projectSnapshot)) {
+                        return this._router.createUrlTree(['/project', key, 'legacy']);
+                    }
+                    return false;
+                })
             );
     }
 
     canActivate(
         route: ActivatedRouteSnapshot,
         state: RouterStateSnapshot
-    ): Observable<boolean> | Promise<boolean> | boolean {
+    ): Observable<boolean | UrlTree> | Promise<boolean | UrlTree> | boolean | UrlTree {
         return this.loadProject(state);
     }
 
     canActivateChild(
         route: ActivatedRouteSnapshot,
         state: RouterStateSnapshot
-    ): Observable<boolean> | Promise<boolean> | boolean {
+    ): Observable<boolean | UrlTree> | Promise<boolean | UrlTree> | boolean | UrlTree {
         return this.loadProject(state);
     }
 }

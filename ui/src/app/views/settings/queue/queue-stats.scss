@@ -1,0 +1,171 @@
+@use '../../../shared/resource-viz/resource-viz' as viz;
+
+@include viz.host-tokens;
+
+:host {
+  display: block;
+}
+
+.section-header {
+  padding-top: 6px;
+
+  h3 {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+  }
+}
+
+.groups {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 12px;
+  padding-top: 4px;
+
+  .group {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+
+    // A handful of statuses or regions, one per line.
+    &.narrow {
+      flex: 0 0 150px;
+
+      .rows {
+        grid-template-columns: 1fr;
+      }
+    }
+  }
+
+  // Fades the edge past which entries are hidden, whatever the background, and points down when more follow.
+  .rows-frame {
+    position: relative;
+
+    &.more-below .rows {
+      mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent);
+    }
+
+    &.more-above .rows {
+      mask-image: linear-gradient(to top, #000 calc(100% - 24px), transparent);
+    }
+
+    &.more-above.more-below .rows {
+      mask-image: linear-gradient(to bottom, transparent, #000 24px, #000 calc(100% - 24px), transparent);
+    }
+
+    .more-hint {
+      display: none;
+      position: absolute;
+      bottom: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 10px;
+      opacity: 0.6;
+      pointer-events: none;
+    }
+
+    &.more-below .more-hint {
+      display: block;
+    }
+  }
+
+  // Two entries per line, read left to right, biggest first.
+  // A fixed height, so that the list under the stats never moves.
+  // The gutter is reserved whether or not the scrollbar is there, so that it never sits over a count.
+  .rows {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: start;
+    column-gap: 12px;
+    height: 144px;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+    padding-right: 8px;
+  }
+
+  .group-label {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--viz-text-secondary);
+    font-size: 0.75em;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    margin-bottom: 2px;
+  }
+
+  .row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    padding: 1px 0;
+    color: inherit;
+    font-size: 0.8em;
+    line-height: 1.4;
+
+    .color {
+      flex: 0 0 auto;
+      line-height: 0;
+    }
+
+    // Weight only, so that marking a value never moves the row.
+    &.active .name {
+      font-weight: 600;
+    }
+
+    .name {
+      flex: 0 1 45%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .bar {
+      flex: 1;
+      height: 4px;
+      min-width: 0;
+      border-radius: 2px;
+      background-color: rgba(140, 140, 140, .15);
+      overflow: hidden;
+
+      span {
+        display: block;
+        height: 100%;
+        border-radius: 2px;
+        background-color: rgba(140, 140, 140, .75);
+      }
+    }
+
+    .count {
+      flex: 0 0 auto;
+      min-width: 20px;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+
+    &:hover .bar span,
+    &:focus-visible .bar span {
+      background-color: rgba(140, 140, 140, 1);
+    }
+
+    @include viz.focus-ring;
+
+    // Drawn inside: the scrolling column would clip a ring drawn around the row.
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+
+    &.empty {
+      grid-column: 1 / -1;
+      opacity: 0.6;
+      font-style: italic;
+    }
+  }
+}

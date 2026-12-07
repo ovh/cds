@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"strings"
 
-	"github.com/Shopify/sarama"
+	"github.com/IBM/sarama"
 	"github.com/rockbears/log"
 
 	"github.com/ovh/cds/sdk"
@@ -30,6 +30,20 @@ type KafkaConsumerConfig struct {
 	KafkaConfig
 	ConsumerGroup string `toml:"consumerGroup" json:"-" mapstructure:"consumerGroup"`
 	InitialOffset *int64 `toml:"initialOffset" json:"-" mapstructure:"initialOffset"`
+}
+
+// ParseKafkaVersion returns the protocol version to use with the brokers.
+// Without a configured version, the default must stay at 2.1 or above:
+// Kafka 4 brokers reject older clients.
+func ParseKafkaVersion(version string) (sarama.KafkaVersion, error) {
+	if version == "" {
+		return sarama.V3_9_1_0, nil
+	}
+	kafkaVersion, err := sarama.ParseKafkaVersion(version)
+	if err != nil {
+		return kafkaVersion, sdk.WrapError(err, "error parsing Kafka version %q", version)
+	}
+	return kafkaVersion, nil
 }
 
 type ProcessEventFunc func(interface{}) error
@@ -79,15 +93,11 @@ func ConsumeKafka(ctx context.Context, goroutines *sdk.GoRoutines, kafkaConfig K
 		config.ClientID = "cds"
 	}
 
-	if kafkaConfig.Version != "" {
-		kafkaVersion, err := sarama.ParseKafkaVersion(kafkaConfig.Version)
-		if err != nil {
-			return sdk.WrapError(err, "error parsing Kafka version %v", kafkaConfig.Version)
-		}
-		config.Version = kafkaVersion
-	} else {
-		config.Version = sarama.V0_10_2_0
+	kafkaVersion, err := ParseKafkaVersion(kafkaConfig.Version)
+	if err != nil {
+		return err
 	}
+	config.Version = kafkaVersion
 
 	log.Info(ctx, "creating consumer group %q", kafkaConfig.ConsumerGroup)
 	consumerGroup, err := sarama.NewConsumerGroup(strings.Split(kafkaConfig.BrokerAddresses, ","), kafkaConfig.ConsumerGroup, config)

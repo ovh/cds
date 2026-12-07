@@ -92,6 +92,8 @@ func InsertRunJob(ctx context.Context, db gorpmapper.SqlExecutorWithTx, wrj *sdk
 	dbWkfRunJob.DeprecatedAdminMFA = dbWkfRunJob.Initiator.IsAdminWithMFA
 	dbWkfRunJob.DeprecatedUsername = dbWkfRunJob.Initiator.Username()
 
+	dbWkfRunJob.Model = dbWkfRunJob.Job.RunsOn.Model
+
 	if dbWkfRunJob.Initiator.UserID == "" && dbWkfRunJob.Initiator.VCSUsername == "" {
 		return sdk.NewErrorFrom(sdk.ErrUnknownError, "V2WorkflowRunJob initiator should not be nil")
 	}
@@ -110,6 +112,8 @@ func UpdateJobRun(ctx context.Context, db gorpmapper.SqlExecutorWithTx, wrj *sdk
 	dbWkfRunJob.DeprecatedUserID = dbWkfRunJob.Initiator.UserID
 	dbWkfRunJob.DeprecatedAdminMFA = dbWkfRunJob.Initiator.IsAdminWithMFA
 	dbWkfRunJob.DeprecatedUsername = dbWkfRunJob.Initiator.Username()
+	// RunsOn.Model is resolved after the insert, so the column is refreshed on every update.
+	dbWkfRunJob.Model = dbWkfRunJob.Job.RunsOn.Model
 	if err := gorpmapping.UpdateAndSign(ctx, db, dbWkfRunJob); err != nil {
 		return err
 	}
@@ -256,41 +260,189 @@ func LoadDeadJobs(ctx context.Context, db gorp.SqlExecutor) ([]sdk.V2WorkflowRun
 	return getAllRunJobs(ctx, db, query)
 }
 
-func CountRunJobsByProjectStatusAndRegions(ctx context.Context, db gorp.SqlExecutor, pkeys []string, statusFilter []sdk.V2WorkflowRunJobStatus, regionsFilter []string) (int64, error) {
-	var statusStrings []string
-	for _, v := range statusFilter {
-		statusStrings = append(statusStrings, string(v))
+// QueueFilters: the Allowed* fields hold the caller's scope, empty meaning everything.
+type QueueFilters struct {
+	AllowedProjectKeys []string
+	AllowedRegions     []string
+	Status             []string
+	Projects           []string
+	Regions            []string
+	ModelTypes         []string
+	Models             []string
+	OSArchs            []string
+	Hatcheries         []string
+	Initiators         []string
+	Query              string
+}
+
+func (f QueueFilters) args() map[string]interface{} {
+	status := f.Status
+	if len(status) == 0 {
+		status = sdk.V2WorkflowRunJobQueuedStatuses
 	}
-	query := `
-    SELECT count(v2_workflow_run_job.*)
+	return map[string]interface{}{
+		"allowed_projects": pq.StringArray(f.AllowedProjectKeys),
+		"allowed_regions":  pq.StringArray(f.AllowedRegions),
+		"status":           pq.StringArray(status),
+		"projects":         pq.StringArray(f.Projects),
+		"regions":          pq.StringArray(f.Regions),
+		"model_types":      pq.StringArray(f.ModelTypes),
+		"models":           pq.StringArray(f.Models),
+		"osarchs":          pq.StringArray(f.OSArchs),
+		"hatcheries":       pq.StringArray(f.Hatcheries),
+		"initiators":       pq.StringArray(f.Initiators),
+		"query":            pq.StringArray(sdk.SearchQueryLikePatterns(f.Query)),
+	}
+}
+
+const queueJobInitiator = `COALESCE(initiator -> 'user' ->> 'username', initiator ->> 'vcs_username')`
+
+const queueQueryFilters = `
+	(array_length(:allowed_projects::text[], 1) IS NULL OR project_key = ANY(:allowed_projects))
+	AND (array_length(:allowed_regions::text[], 1) IS NULL OR region = ANY(:allowed_regions))
+	AND status = ANY(:status)
+	AND (array_length(:projects::text[], 1) IS NULL OR project_key = ANY(:projects))
+	AND (array_length(:regions::text[], 1) IS NULL OR region = ANY(:regions))
+	AND (array_length(:model_types::text[], 1) IS NULL OR model_type = ANY(:model_types))
+	AND (array_length(:models::text[], 1) IS NULL OR model = ANY(:models))
+	AND (array_length(:osarchs::text[], 1) IS NULL OR model_osarch = ANY(:osarchs))
+	AND (array_length(:hatcheries::text[], 1) IS NULL OR hatchery_name = ANY(:hatcheries))
+	AND (array_length(:initiators::text[], 1) IS NULL OR ` + queueJobInitiator + ` = ANY(:initiators))
+	AND (array_length(:query::text[], 1) IS NULL OR LOWER(` + queueQuerySearchableText + `) LIKE ALL(:query::text[]))
+`
+
+// queueQuerySearchableText: see job-queue.md §2.4. CONCAT_WS skips NULL parts.
+const queueQuerySearchableText = `CONCAT_WS(' ',
+		id,
+		project_key,
+		CONCAT(vcs_server, '/', repository, '/', workflow_name),
+		CONCAT(workflow_name, '#', run_number),
+		job_id,
+		status,
+		region,
+		model_type,
+		model_osarch,
+		model,
+		hatchery_name,
+		worker_name,
+		` + queueJobInitiator + `,
+		concurrency ->> 'name',
+		matrix
+	)`
+
+func CountQueuedRunJobs(ctx context.Context, db gorp.SqlExecutor, filters QueueFilters) (int64, error) {
+	_, next := telemetry.Span(ctx, "workflow_v2.CountQueuedRunJobs")
+	defer next()
+
+	count, err := db.SelectInt(`
+		SELECT COUNT(1)
 		FROM v2_workflow_run_job
-		WHERE 
-		  (array_length($1::text[], 1) IS NULL OR v2_workflow_run_job.project_key = ANY($1))
-		  AND
-      v2_workflow_run_job.status = ANY($2)
-			AND
-			(array_length($3::text[], 1) IS NULL OR v2_workflow_run_job.region = ANY($3))
-	`
-	count, err := db.SelectInt(query, pq.StringArray(pkeys), pq.StringArray(statusStrings), pq.StringArray(regionsFilter))
+		WHERE `+queueQueryFilters, filters.args())
 	return count, sdk.WithStack(err)
 }
 
-func LoadRunJobsByProjectStatusAndRegions(ctx context.Context, db gorp.SqlExecutor, pkeys []string, statusFilter []sdk.V2WorkflowRunJobStatus, regionsFilter []string, offset int, limit int) ([]sdk.V2WorkflowRunJob, error) {
-	var statusStrings []string
-	for _, v := range statusFilter {
-		statusStrings = append(statusStrings, string(v))
-	}
+func SearchQueuedRunJobs(ctx context.Context, db gorp.SqlExecutor, filters QueueFilters, offset int, limit int) ([]sdk.V2WorkflowRunJob, error) {
+	ctx, next := telemetry.Span(ctx, "workflow_v2.SearchQueuedRunJobs")
+	defer next()
+
+	args := filters.args()
+	args["offset"] = offset
+	args["limit"] = limit
+
 	query := gorpmapping.NewQuery(`
-    SELECT v2_workflow_run_job.*
+		SELECT v2_workflow_run_job.*
 		FROM v2_workflow_run_job
-		WHERE 
-		  (array_length($1::text[], 1) IS NULL OR v2_workflow_run_job.project_key = ANY($1))
-			AND
-		  v2_workflow_run_job.status = ANY($2)
-			AND
-		  (array_length($3::text[], 1) IS NULL OR v2_workflow_run_job.region = ANY($3))
+		WHERE ` + queueQueryFilters + `
 		ORDER BY queued ASC
-		OFFSET $4 LIMIT $5
-  `).Args(pq.StringArray(pkeys), pq.StringArray(statusStrings), pq.StringArray(regionsFilter), offset, limit)
+		OFFSET :offset LIMIT :limit
+	`).Args(args)
 	return getAllRunJobs(ctx, db, query)
+}
+
+type dbQueueCount struct {
+	Value string `db:"value"`
+	Count int64  `db:"count"`
+}
+
+// The CountQueuedRunJobsBy* functions expect the authorized scope only, see job-queue.md §1.5.
+func CountQueuedRunJobsByStatus(ctx context.Context, db gorp.SqlExecutor, filters QueueFilters) ([]sdk.V2QueueCount, error) {
+	_, next := telemetry.Span(ctx, "workflow_v2.CountQueuedRunJobsByStatus")
+	defer next()
+	return countQueuedRunJobsBy(db, "status", filters)
+}
+
+func CountQueuedRunJobsByProject(ctx context.Context, db gorp.SqlExecutor, filters QueueFilters) ([]sdk.V2QueueCount, error) {
+	_, next := telemetry.Span(ctx, "workflow_v2.CountQueuedRunJobsByProject")
+	defer next()
+	return countQueuedRunJobsBy(db, "project_key", filters)
+}
+
+func CountQueuedRunJobsByHatchery(ctx context.Context, db gorp.SqlExecutor, filters QueueFilters) ([]sdk.V2QueueCount, error) {
+	_, next := telemetry.Span(ctx, "workflow_v2.CountQueuedRunJobsByHatchery")
+	defer next()
+	return countQueuedRunJobsBy(db, "hatchery_name", filters)
+}
+
+func CountQueuedRunJobsByRegion(ctx context.Context, db gorp.SqlExecutor, filters QueueFilters) ([]sdk.V2QueueCount, error) {
+	_, next := telemetry.Span(ctx, "workflow_v2.CountQueuedRunJobsByRegion")
+	defer next()
+	return countQueuedRunJobsBy(db, "region", filters)
+}
+
+// column is concatenated into the query: only pass constant column names.
+func countQueuedRunJobsBy(db gorp.SqlExecutor, column string, filters QueueFilters) ([]sdk.V2QueueCount, error) {
+	var rows []dbQueueCount
+	if _, err := db.Select(&rows, `
+		SELECT `+column+` AS "value", COUNT(1) AS "count"
+		FROM v2_workflow_run_job
+		WHERE `+queueQueryFilters+`
+		GROUP BY `+column+`
+		ORDER BY COUNT(1) DESC, `+column+` ASC
+	`, filters.args()); err != nil {
+		return nil, sdk.WithStack(err)
+	}
+
+	counts := make([]sdk.V2QueueCount, 0, len(rows))
+	for _, r := range rows {
+		if r.Value == "" {
+			continue
+		}
+		counts = append(counts, sdk.V2QueueCount{Value: r.Value, Count: r.Count})
+	}
+	return counts, nil
+}
+
+type QueueFilterValues struct {
+	Key    string         `db:"key"`
+	Values pq.StringArray `db:"values"`
+}
+
+// LoadQueueFilterValues expects the authorized scope only, see job-queue.md §2.2.
+func LoadQueueFilterValues(ctx context.Context, db gorp.SqlExecutor, filters QueueFilters) ([]QueueFilterValues, error) {
+	_, next := telemetry.Span(ctx, "workflow_v2.LoadQueueFilterValues")
+	defer next()
+
+	var values []QueueFilterValues
+	if _, err := db.Select(&values, `
+		WITH queue AS (
+			SELECT
+				project_key,
+				region,
+				model_osarch,
+				model,
+				hatchery_name,
+				`+queueJobInitiator+` AS initiator
+			FROM v2_workflow_run_job
+			WHERE `+queueQueryFilters+`
+		)
+		SELECT 'project' AS "key", ARRAY(SELECT DISTINCT project_key FROM queue WHERE project_key <> '' ORDER BY 1) AS "values"
+		UNION ALL SELECT 'region', ARRAY(SELECT DISTINCT region FROM queue WHERE region <> '' ORDER BY 1)
+		UNION ALL SELECT 'osArch', ARRAY(SELECT DISTINCT model_osarch FROM queue WHERE model_osarch <> '' ORDER BY 1)
+		UNION ALL SELECT 'model', ARRAY(SELECT DISTINCT model FROM queue WHERE model <> '' ORDER BY 1)
+		UNION ALL SELECT 'hatchery', ARRAY(SELECT DISTINCT hatchery_name FROM queue WHERE hatchery_name <> '' ORDER BY 1)
+		UNION ALL SELECT 'initiator', ARRAY(SELECT DISTINCT initiator FROM queue WHERE initiator IS NOT NULL AND initiator <> '' ORDER BY 1)
+	`, filters.args()); err != nil {
+		return nil, sdk.WithStack(err)
+	}
+	return values, nil
 }

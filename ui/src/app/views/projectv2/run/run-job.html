@@ -153,6 +153,10 @@
         }
       </div>
       }
+      @if (logBlock.information && currentTabIndex === 0) {
+        <app-run-job-resources [projectKey]="selectedJobRetry?.project_key" [workflowRunID]="selectedJobRetry?.workflow_run_id"
+          [jobRunID]="selectedJobRetry?.id" [status]="selectedJobRetry?.status"></app-run-job-resources>
+      }
     }
     <div class="footer">
       <div class="goto" appClickable (click)="clickScroll(scrollTargets.BOTTOM)">Bottom<i nz-icon nzType="caret-down"

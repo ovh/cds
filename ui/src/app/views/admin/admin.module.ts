@@ -4,6 +4,8 @@ import { MaintainerGuard } from 'app/guard/admin.guard';
 import { SharedModule } from '../../shared/shared.module';
 import { AdminComponent } from './admin.component';
 import { AdminRouting } from './admin.routing';
+import { WorkerCapacityComponent } from './worker-capacity/worker-capacity.component';
+import { ResourceUsageComponent } from './resource-usage/resource-usage.component';
 import { HookTaskListComponent } from './hook-task/list/hook-task.list.component';
 import { HookTaskShowComponent } from './hook-task/show/hook-task.show.component';
 import { ServiceListComponent } from './service/list/service.list.component';
@@ -20,6 +22,8 @@ import { WorkerModelPatternListComponent } from './worker-model-pattern/list/wor
         WorkerModelPatternAddComponent,
         WorkerModelPatternEditComponent,
         WorkerModelPatternFormComponent,
+        WorkerCapacityComponent,
+        ResourceUsageComponent,
         HookTaskListComponent,
         HookTaskShowComponent,
         ServiceListComponent,

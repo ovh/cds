@@ -40,6 +40,10 @@ var (
 
 var _ hatchery.InterfaceWithModels = new(HatcheryOpenstack)
 var _ hatchery.InterfaceWithCustomBookDelay = new(HatcheryOpenstack)
+var _ hatchery.InterfaceWithCapacity = new(HatcheryOpenstack)
+var _ hatchery.InterfaceWithLimitsReached = new(HatcheryOpenstack)
+
+const metadataRunJobID = "run_job_id"
 
 // New instanciates a new Hatchery Openstack
 func New() *HatcheryOpenstack {
@@ -559,6 +563,7 @@ func (h *HatcheryOpenstack) killErrorServers(ctx context.Context) {
 		//Remove Error server
 		if s.Status == "ERROR" {
 			log.Warn(ctx, "killErrorServers> deleting server %s in ERROR: fault_code=%d fault=%q", s.Name, s.Fault.Code, s.Fault.Message)
+			hatchery.SendJobEndReason(ctx, h, s.Metadata[metadataRunJobID], sdk.V2JobResourceEndReasonError)
 			_ = h.deleteServer(ctx, s)
 		}
 	}
@@ -616,6 +621,38 @@ func (h *HatcheryOpenstack) deleteServer(ctx context.Context, s servers.Server) 
 		return err
 	}
 	return nil
+}
+
+// A server of a flavor the hatchery does not know still counts in its group, without its size.
+func (h *HatcheryOpenstack) ResourceCapacity(ctx context.Context) (hatchery.ResourceCapacity, error) {
+	c := hatchery.ResourceCapacity{MaxVCPU: int64(h.Config.MaxCPUs), GroupedBy: sdk.HatcheryCapacityByFlavor}
+	groups := map[string]*sdk.HatcheryCapacityGroup{}
+	for _, s := range h.getServers(ctx) {
+		name := s.Metadata["flavor"]
+		g, ok := groups[name]
+		if !ok {
+			g = &sdk.HatcheryCapacityGroup{Name: name, Counts: map[string]int64{}}
+			groups[name] = g
+		}
+		if s.Status == "ERROR" {
+			g.Counts[sdk.HatcheryCapacityError]++
+		} else {
+			g.Counts[sdk.HatcheryCapacityWorker]++
+		}
+		flavor, err := h.flavor(name)
+		if err != nil {
+			continue
+		}
+		g.VCPU += int64(flavor.VCPUs)
+		g.Memory += int64(flavor.RAM) * 1024 * 1024
+		c.VCPU += int64(flavor.VCPUs)
+		c.Memory += int64(flavor.RAM) * 1024 * 1024
+	}
+	for _, g := range groups {
+		c.Groups = append(c.Groups, *g)
+	}
+	sort.Slice(c.Groups, func(i, j int) bool { return c.Groups[i].Name < c.Groups[j].Name })
+	return c, nil
 }
 
 // WorkersStarted returns the number of instances started but

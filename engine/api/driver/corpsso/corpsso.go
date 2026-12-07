@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"strings"
@@ -88,34 +89,44 @@ func (c CorpSSODriver) CheckSigninRequest(req sdk.AuthConsumerSigninRequest) err
 	return nil
 }
 
-func (c CorpSSODriver) CheckSigninStateToken(req sdk.AuthConsumerSigninRequest) error {
+func (c CorpSSODriver) CheckSigninStateToken(req sdk.AuthConsumerSigninRequest) (sdk.AuthSigninConsumerToken, error) {
+	var signinStateToken sdk.AuthSigninConsumerToken
+
 	// Check if state is given and if its valid
 	state, err := req.StringE("state")
 	if err != nil {
-		return sdk.NewErrorFrom(sdk.ErrWrongRequest, "missing or invalid state")
+		return signinStateToken, sdk.NewErrorFrom(sdk.ErrWrongRequest, "missing or invalid state")
 	}
 
 	pk, err := gpg.NewPrivateKeyFromPem(c.Config.Request.Keys.RequestSigningKey, "")
 	if err != nil {
-		return sdk.WrapError(err, "unable to load private key")
+		return signinStateToken, sdk.WrapError(err, "unable to load private key")
 	}
 
 	jwsRequest, err := jose.ParseSigned(state)
 	if err != nil {
-		return sdk.NewError(sdk.ErrWrongRequest, fmt.Errorf("unable to parse state: %v", err))
+		return signinStateToken, sdk.NewError(sdk.ErrWrongRequest, fmt.Errorf("unable to parse state: %v", err))
 	}
 
 	rawRequest, err := jwsRequest.Verify(pk.GetPubKey())
 	if err != nil {
-		return sdk.NewError(sdk.ErrUnauthorized, fmt.Errorf("state verification failed: %v", err))
+		return signinStateToken, sdk.NewError(sdk.ErrUnauthorized, fmt.Errorf("state verification failed: %v", err))
 	}
 
-	var signinStateToken sdk.AuthSigninConsumerToken
-	if err := sdk.JSONUnmarshal(rawRequest, &signinStateToken); err != nil {
-		return sdk.NewError(sdk.ErrWrongRequest, fmt.Errorf("unable to parse state: %v", err))
+	// The state is the request sent to the SSO, which carries the signin state in its data.
+	var ssoRequest struct {
+		Data json.RawMessage `json:"data"`
+	}
+	if err := sdk.JSONUnmarshal(rawRequest, &ssoRequest); err != nil {
+		return signinStateToken, sdk.NewError(sdk.ErrWrongRequest, fmt.Errorf("unable to parse state: %v", err))
+	}
+	if len(ssoRequest.Data) > 0 {
+		if err := sdk.JSONUnmarshal(ssoRequest.Data, &signinStateToken); err != nil {
+			return signinStateToken, sdk.NewError(sdk.ErrWrongRequest, fmt.Errorf("unable to parse state: %v", err))
+		}
 	}
 
-	return nil
+	return signinStateToken, nil
 }
 
 func (c CorpSSODriver) GetUserInfoFromDriver(ctx context.Context, req sdk.AuthConsumerSigninRequest) (sdk.AuthDriverUserInfo, error) {

@@ -1,8 +1,10 @@
 import { ChangeDetectionStrategy, ChangeDetectorRef, Component } from '@angular/core';
-import { AuthentifiedUser } from 'app/model/user.model';
+import { Store } from '@ngxs/store';
+import { AuthentifiedUser, AuthSummary } from 'app/model/user.model';
 import { UserService } from 'app/service/user/user.service';
 import { PathItem } from 'app/shared/breadcrumb/breadcrumb.component';
 import { Column, ColumnType, DataTableComponent } from 'app/shared/table/data-table.component';
+import { AuthenticationState } from 'app/store/authentication.state';
 import { finalize } from 'rxjs/operators';
 
 @Component({
@@ -20,8 +22,12 @@ export class UserListComponent {
 
     constructor(
         private _userService: UserService,
-        private _cd: ChangeDetectorRef
+        private _cd: ChangeDetectorRef,
+        private _store: Store
     ) {
+        const summary: AuthSummary = this._store.selectSnapshot(AuthenticationState.summary);
+        // Only the user themself, or a maintainer or an admin session, can open a user
+        const canOpen = (u: AuthentifiedUser) => summary && (summary.isMaintainer() || u.id === summary.user.id);
         this.columns = [
             <Column<AuthentifiedUser>>{
                 type: ColumnType.ICON,
@@ -35,7 +41,7 @@ export class UserListComponent {
                 type: ColumnType.ROUTER_LINK,
                 name: 'user_label_username',
                 selector: (u: AuthentifiedUser) => ({
-                    link: `/settings/user/${u.username}`,
+                    link: canOpen(u) ? `/settings/user/${u.username}` : null,
                     value: u.username
                 })
             },

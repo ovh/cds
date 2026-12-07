@@ -9,6 +9,8 @@ const (
 	FeatureTracing      FeatureName = "tracing"
 	FeatureRegion       FeatureName = "region"
 	FeatureCDSAsCode    FeatureName = "all-as-code"
+	// FeatureJobResourceReport: its rule is given project_key, see job-resource-report.md §4.1.
+	FeatureJobResourceReport FeatureName = "job-resource-report"
 )
 
 type Feature struct {

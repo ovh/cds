@@ -1,0 +1,2 @@
+nr_free_pages 250000
+oom_kill 3

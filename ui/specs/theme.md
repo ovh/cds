@@ -45,7 +45,7 @@ The navbar carries a dedicated theme button, next to the help one. Its icon show
 theme — a sun for light, a moon for night — so in `auto` it follows the system along with the rest
 of the UI.
 
-Clicking it opens a small popup holding the whole selector: a three-way choice between **Auto**,
-**Light** and **Dark**, which closes as soon as a mode is picked. Unlike the button, the selector
-reflects the stored mode: a user on `auto` with a dark desktop sees a moon on the button and
-*Auto* selected inside the popup.
+Clicking it opens a menu, like the other navbar menus, with a **Theme** section listing **Auto**,
+**Light** and **Dark**, each with its icon; it closes as soon as a mode is picked. Unlike the button,
+the menu reflects the stored mode, checked at the end of its item: a user on `auto` with a dark
+desktop sees a moon on the button and *Auto* checked inside the menu.

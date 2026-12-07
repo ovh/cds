@@ -53,16 +53,6 @@
         margin-right: 20px;
     }
 
-    .details {
-        .ring {
-            height: 100%;
-            display: flex;
-            flex-direction: row;
-            align-items: center;
-            margin: 0 20px;
-        }
-    }
-
     nz-select {
         min-width: 100px;
 
@@ -113,20 +103,101 @@
         }
     }
 
-    .theme-trigger {
-        align-items: center;
-        background: none;
-        border: none;
-        padding: 0;
-        font-size: 16px;
+    .account-trigger {
+        padding: 0 8px;
 
         &:focus-visible {
             outline: 2px solid white;
             outline-offset: -4px;
         }
     }
+
+    .account-avatar {
+        display: inline-flex;
+        margin-right: 6px;
+
+        // The fill comes from the user, see NavbarComponent.avatarColors
+        nz-avatar {
+            color: #24292e;
+            font-weight: 600;
+        }
+    }
 }
 
-::ng-deep .theme-popup .ant-popover-inner-content {
-    padding: 8px;
+// The dropdown menus render in the overlay container, out of reach of the component styles.
+::ng-deep .navbar-menu {
+  min-width: 240px;
+  padding: 4px 0;
+
+  .ant-dropdown-menu-item-group-title {
+    padding: 8px 16px 2px;
+    color: rgba(0, 0, 0, 0.6);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .ant-dropdown-menu-item {
+    margin: 0;
+    padding: 6px 16px;
+
+    // ng-zorro wraps the icon and the label together: the space goes on the icon.
+    .anticon {
+      margin-right: 10px;
+      font-size: 14px;
+      opacity: 0.75;
+    }
+
+    // A menu of choices: the current one is checked at the end of its item.
+    &.navbar-menu-choice .ant-menu-title-content {
+      display: flex;
+      align-items: center;
+    }
+
+    .navbar-menu-label {
+      flex: 1;
+    }
+
+    .navbar-menu-check {
+      margin: 0 0 0 16px;
+      opacity: 1;
+    }
+  }
+
+  .ant-dropdown-menu-item-divider {
+    margin: 4px 0;
+  }
+
+  .navbar-menu-user {
+    display: flex;
+    flex-direction: column;
+    padding: 6px 16px;
+
+    .navbar-menu-user-name {
+      font-weight: 600;
+    }
+
+    .navbar-menu-user-login {
+      color: rgba(0, 0, 0, 0.6);
+      font-size: 12px;
+    }
+  }
+}
+
+::ng-deep body.night .navbar-menu .ant-dropdown-menu-item-group-title,
+::ng-deep body.night .navbar-menu .navbar-menu-user-login {
+  color: rgba(255, 255, 255, 0.6);
+}
+
+// Disabled so that it cannot be picked, but kept readable.
+::ng-deep .ant-dropdown-menu-item.ant-dropdown-menu-item-disabled.navbar-bookmark-empty {
+  max-width: 320px;
+  white-space: normal;
+  cursor: default;
+  color: rgba(0, 0, 0, 0.65);
+}
+
+::ng-deep body.night .ant-dropdown-menu-item.ant-dropdown-menu-item-disabled.navbar-bookmark-empty {
+  color: rgba(255, 255, 255, 0.65);
 }

@@ -110,9 +110,9 @@ func (c *client) AuthMe() (sdk.AuthCurrentConsumerResponse, error) {
 	return r, err
 }
 
-func (c *client) AuthSessionGet(id string) (sdk.AuthCurrentConsumerResponse, error) {
+func (c *client) AuthSessionGet(ctx context.Context, id string) (sdk.AuthCurrentConsumerResponse, error) {
 	var r sdk.AuthCurrentConsumerResponse
-	_, err := c.GetJSON(context.Background(), "/auth/session/"+id, &r)
+	_, err := c.GetJSON(ctx, "/auth/session/"+id, &r)
 	return r, err
 }
 

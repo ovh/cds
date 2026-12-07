@@ -9,6 +9,7 @@ import { CdsctlComponent } from './cdsctl/cdsctl.component';
 import { DownloadComponent } from './download/download.component';
 import { GroupEditComponent } from './group/edit/group.edit.component';
 import { GroupListComponent } from './group/list/group.list.component';
+import { JobActivityComponent } from './job-activity/job-activity.component';
 import { QueueComponent } from './queue/queue.component';
 import { SettingsComponent } from './settings.component';
 import { UserEditComponent } from './user/edit/user.edit.component';
@@ -50,8 +51,9 @@ const routes: Routes = [
                 component: ActionShowComponent,
                 data: { title: '{actionName} • Action' }
             },
-            { path: 'queue', component: QueueComponent, data: { title: 'Queue' } },
-            { path: 'downloads', component: DownloadComponent, data: { title: 'Downloads' } },
+            { path: 'job-activity', component: JobActivityComponent, data: { title: 'Job activity' } },
+            { path: 'queue', component: QueueComponent, data: { title: 'Jobs queue' } },
+            { path: 'downloads', component: DownloadComponent, data: { title: 'Download' } },
             { path: 'workflow-template', component: WorkflowTemplateListComponent, data: { title: 'Workflow template' } },
             { path: 'workflow-template/add', component: WorkflowTemplateAddComponent, data: { title: 'Add • Workflow template' } },
             {

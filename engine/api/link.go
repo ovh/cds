@@ -90,7 +90,7 @@ func (api *API) postLinkExternalUserWithCDSHandler() service.Handler {
 		}
 		switch x := linkDriver.GetDriver().(type) {
 		case sdk.DriverWithSigninStateToken:
-			if err := x.CheckSigninStateToken(req); err != nil {
+			if _, err := x.CheckSigninStateToken(req); err != nil {
 				return err
 			}
 		default:

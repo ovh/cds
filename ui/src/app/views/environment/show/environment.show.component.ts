@@ -95,7 +95,7 @@ export class EnvironmentShowComponent implements OnInit, OnDestroy {
                 this._store.dispatch(new envActions.FetchEnvironment({ projectKey: key, envName }))
                     .subscribe(
                         null,
-                        () => this._router.navigate(['/project', key], { queryParams: { tab: 'environments' } })
+                        () => this._router.navigate(['/project', key, 'legacy'], { queryParams: { tab: 'environments' } })
                     );
 
                 if (this.environment && this.environment.name !== envName) {
@@ -130,7 +130,7 @@ export class EnvironmentShowComponent implements OnInit, OnDestroy {
                             this.initTabs();
                             this._cd.markForCheck();
                         }, () => {
-                            this._router.navigate(['/project', key], { queryParams: { tab: 'environments' } });
+                            this._router.navigate(['/project', key, 'legacy'], { queryParams: { tab: 'environments' } });
                         });
                 }
             }

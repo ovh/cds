@@ -1,0 +1,156 @@
+// Layout shared by both queue columns, see job-queue.md §1.1.
+@mixin column {
+  :host {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding-bottom: 20px;
+  }
+
+  .section-header {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+    padding: 12px 0 0 0;
+
+    h3 {
+      margin: 0;
+    }
+
+    .count {
+      opacity: 0.6;
+      font-size: 0.8em;
+      font-weight: normal;
+    }
+  }
+
+  form {
+    display: flex;
+    flex-direction: row;
+    gap: 10px;
+    padding: 10px 0 0 0;
+
+    nz-form-item {
+      margin: 0;
+
+      &:first-child {
+        flex: 1;
+      }
+    }
+  }
+
+  // The list takes the height the column leaves it, whatever its rows: ng-zorro's layers pass it down to the
+  // scrolling body, which drops the max-height set from nzScroll.
+  .table-wrapper {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-height: 240px;
+    margin-top: 10px;
+
+    ::ng-deep {
+      nz-table,
+      .ant-spin-nested-loading,
+      .ant-spin-container,
+      .ant-table,
+      .ant-table-container {
+        display: flex;
+        flex-direction: column;
+        flex: 1;
+        min-height: 0;
+      }
+
+      .ant-table-body {
+        flex: 1;
+        min-height: 0;
+        max-height: none !important;
+      }
+    }
+  }
+
+  .footer {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    padding: 10px 0 0 0;
+
+    nz-pagination {
+      margin-left: auto;
+    }
+  }
+
+  // Shrinks to its text, so that the magnifier sits right next to it.
+  app-searchable span {
+    flex: 0 1 auto;
+  }
+
+  .job-name {
+    font-size: 0.9em;
+    opacity: 0.8;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .job-id {
+    display: flex;
+    flex-direction: row;
+    font-family: monospace;
+    font-size: 0.85em;
+    opacity: 0.6;
+
+    ::ng-deep .ant-typography {
+      display: inline-flex;
+      max-width: 100%;
+      overflow: hidden;
+      white-space: nowrap;
+
+      .ant-typography-copy {
+        flex: 0 0 auto;
+        margin-left: 4px;
+      }
+    }
+  }
+
+  // One line per group of related values, which wraps rather than being cut.
+  .details {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    font-family: monospace;
+    font-size: 0.8em;
+    line-height: 1.35;
+
+    .detail-group {
+      display: flex;
+      flex-direction: row;
+      flex-wrap: wrap;
+      column-gap: 12px;
+      margin: 0;
+    }
+
+    .detail {
+      display: flex;
+      flex-direction: row;
+      gap: 4px;
+      min-width: 0;
+      max-width: 100%;
+      overflow: hidden;
+      white-space: nowrap;
+
+      dt {
+        opacity: 0.6;
+        font-weight: normal;
+      }
+
+      dd {
+        margin: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+    }
+  }
+}
