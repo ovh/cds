@@ -13,6 +13,7 @@ import (
 	"github.com/rockbears/log"
 
 	"github.com/ovh/cds/sdk"
+	"github.com/ovh/cds/sdk/event"
 )
 
 var nbKafkaConsumers int64
@@ -72,15 +73,11 @@ func (s *Service) startKafkaHook(ctx context.Context, t *sdk.Task) error {
 	}
 
 	config.Consumer.Return.Errors = true
-	if v, ok := pf.Config["version"]; ok && v.Value != "" {
-		kafkaVersion, err := sarama.ParseKafkaVersion(pf.Config["version"].Value)
-		if err != nil {
-			return fmt.Errorf("error parsing Kafka version %v err:%s", kafkaVersion, err)
-		}
-		config.Version = kafkaVersion
-	} else {
-		config.Version = sarama.V3_9_1_0
+	kafkaVersion, err := event.ParseKafkaVersion(pf.Config["version"].Value)
+	if err != nil {
+		return err
 	}
+	config.Version = kafkaVersion
 
 	var group = fmt.Sprintf("%s.%s", config.Net.SASL.User, t.UUID)
 	consumerGroup, err := sarama.NewConsumerGroup(strings.Split(pf.Config["broker url"].Value, ","), group, config)

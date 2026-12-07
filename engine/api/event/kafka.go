@@ -70,9 +70,11 @@ func (c *KafkaClient) initProducer() error {
 		config.Net.SASL.User = c.options.User
 		config.Net.SASL.Password = c.options.Password
 	}
-	if c.options.Version == "" {
-		config.Version = sarama.V3_9_1_0
+	kafkaVersion, err := event.ParseKafkaVersion(c.options.Version)
+	if err != nil {
+		return err
 	}
+	config.Version = kafkaVersion
 
 	config.ClientID = c.options.ClientID
 	config.Producer.Return.Successes = true
