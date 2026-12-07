@@ -181,16 +181,17 @@ testcases:
                 worker export TS "$(date +%s)"
                 echo "${CDS_INTEGRATION_ARTIFACT_MANAGER_TOKEN}" | helm registry login "${REGISTRY}" -u "${CDS_INTEGRATION_ARTIFACT_MANAGER_TOKEN_NAME}" --password-stdin
                 echo "${CDS_INTEGRATION_ARTIFACT_MANAGER_TOKEN}" | skopeo login "${REGISTRY}" -u "${CDS_INTEGRATION_ARTIFACT_MANAGER_TOKEN_NAME}" --password-stdin
-            # 1) Helm chart pushed as an OCI artifact -> <prefix>-oci/mychart/0.1.0-<ts>
+            # 1) Helm chart pushed as an OCI artifact -> <prefix>-oci/charts/mychart/0.1.0-<ts>
+            # helm push needs a repository in the remote, not a bare registry host.
             - id: helmpush
               run: |
                 set -e
                 helm package chart/ --version "0.1.0-${{ steps.login.outputs.TS }}"
-                helm push "mychart-0.1.0-${{ steps.login.outputs.TS }}.tgz" oci://${{ steps.login.outputs.REGISTRY }}
+                helm push "mychart-0.1.0-${{ steps.login.outputs.TS }}.tgz" oci://${{ steps.login.outputs.REGISTRY }}/charts
             - uses: actions/addRunResult
               with:
                 type: oci
-                path: mychart/0.1.0-${{ steps.login.outputs.TS }}
+                path: charts/mychart/0.1.0-${{ steps.login.outputs.TS }}
             # 2) Docker image copied with skopeo -> <prefix>-oci/busybox/<ts>
             - id: skopeocopy
               run: |
@@ -214,13 +215,13 @@ testcases:
                 mkdir -p artifact && echo "hello oci" > artifact/data.txt
                 flux push artifact oci://${{ steps.login.outputs.REGISTRY }}/myapp:0.0.1-${{ steps.login.outputs.TS }} --path=./artifact --source=cds --revision=0.0.1 --creds "${CDS_INTEGRATION_ARTIFACT_MANAGER_TOKEN_NAME}:${CDS_INTEGRATION_ARTIFACT_MANAGER_TOKEN}"
             # 3) is registered by a glob step. The <ts> version suffix keeps the pattern from
-            # matching packages of previous runs in the shared -oci repository, and the negations
-            # skip mychart and busybox, both registered as a single path above. Only myapp is
-            # left, for a total of 3.
+            # matching packages of previous runs in the shared -oci repository, the negation skips
+            # busybox, and charts/mychart is one level too deep for */*, both registered as a
+            # single path above. Only myapp is left, for a total of 3.
             - uses: actions/addRunResult
               with:
                 type: oci
-                path: "*/*${{ steps.login.outputs.TS }} !mychart/* !busybox/*"
+                path: "*/*${{ steps.login.outputs.TS }} !busybox/*"
                 if-no-files-found: error
           Release:
             needs: [Push]
