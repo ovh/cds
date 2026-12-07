@@ -357,7 +357,7 @@ func Test_postAuthSigninHandler_WithCorporateSSO(t *testing.T) {
 		requestedJWS = redirectInfo.Body["request"]
 		var data = sdk.AuthConsumerSigninRequest{}
 		data["state"] = requestedJWS
-		err := api.AuthenticationDrivers[sdk.ConsumerCorporateSSO].GetDriver().(sdk.DriverWithSigninStateToken).CheckSigninStateToken(data)
+		_, err := api.AuthenticationDrivers[sdk.ConsumerCorporateSSO].GetDriver().(sdk.DriverWithSigninStateToken).CheckSigninStateToken(data)
 		require.NoError(t, err)
 	})
 

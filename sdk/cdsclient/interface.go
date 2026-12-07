@@ -864,7 +864,7 @@ type AuthClient interface {
 	AuthConsumerCreateForUserAsAdmin(username string, request sdk.AuthUserConsumer) (sdk.AuthConsumerCreateResponse, error)
 	AuthSessionListByUser(username string) (sdk.AuthSessions, error)
 	AuthSessionDelete(username, id string) error
-	AuthSessionGet(id string) (sdk.AuthCurrentConsumerResponse, error)
+	AuthSessionGet(ctx context.Context, id string) (sdk.AuthCurrentConsumerResponse, error)
 	AuthMe() (sdk.AuthCurrentConsumerResponse, error)
 }
 

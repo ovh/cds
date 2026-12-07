@@ -30,7 +30,7 @@ type DriverWithRedirect interface {
 
 type DriverWithSigninStateToken interface {
 	DriverWithSignInRequest
-	CheckSigninStateToken(AuthConsumerSigninRequest) error
+	CheckSigninStateToken(AuthConsumerSigninRequest) (AuthSigninConsumerToken, error)
 }
 
 // AuthDriver interface.

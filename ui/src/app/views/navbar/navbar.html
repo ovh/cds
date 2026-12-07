@@ -83,18 +83,42 @@
       </nz-dropdown-menu>
     }
 
+    <!-- ACCOUNT: who is signed in -->
+    @if (currentAuthSummary) {
+      <button nz-dropdown [nzDropdownMenu]="accountMenu" nzPlacement="bottomRight" nz-button nzType="text" class="account-trigger"
+        [attr.aria-label]="('navbar_account' | translate) + ', ' + userDisplayName" [title]="userDisplayName">
+        <span class="account-avatar">
+          <nz-avatar [nzText]="userInitials" [style.background-color]="userColor" aria-hidden="true"></nz-avatar>
+        </span>
+        <i nz-icon nzType="caret-down" nzTheme="fill" aria-hidden="true"></i>
+      </button>
+      <nz-dropdown-menu #accountMenu="nzDropdownMenu">
+        <div nz-menu class="navbar-menu">
+          <div class="navbar-menu-user">
+            <span class="navbar-menu-user-name">{{ userDisplayName }}</span>
+            @if (currentAuthSummary.user.fullname) {
+              <span class="navbar-menu-user-login">{{ currentAuthSummary.user.username }}</span>
+            }
+          </div>
+          <div nz-menu-divider></div>
+          <a nz-menu-item href="#" [routerLink]="['settings', 'user', currentAuthSummary.user.username]"><span nz-icon nzType="user" nzTheme="outline" aria-hidden="true"></span>{{ 'navbar_profile' | translate }}</a>
+          <a nz-menu-item (click)="clickLogout()" role="button" tabindex="0"
+            (keydown.enter)="clickLogout()"><span nz-icon nzType="logout" nzTheme="outline" aria-hidden="true"></span>{{ 'navbar_disconnect' | translate }}</a>
+        </div>
+      </nz-dropdown-menu>
+    }
+
     <!-- Settings -->
-    <button nz-dropdown [nzDropdownMenu]="settings" nz-button nzType="text" aria-label="Settings">
-      <div>
-        <i nz-icon nzType="setting" nzTheme="fill" aria-hidden="true"></i>
-      </div>
-      <i nz-icon nzType="caret-down" nzTheme="fill" aria-hidden="true"></i>
-    </button>
-    <nz-dropdown-menu #settings="nzDropdownMenu">
-      <div nz-menu class="navbar-menu">
-        @if (currentAuthSummary) {
-          <div nz-menu-group nzTitle="Account" role="group" aria-label="Account">
-            <a nz-menu-item href="#" [routerLink]="['settings', 'user', currentAuthSummary.user.username]"><span nz-icon nzType="user" nzTheme="outline" aria-hidden="true"></span>{{ 'navbar_profile' | translate }}</a>
+    @if (currentAuthSummary) {
+      <button nz-dropdown [nzDropdownMenu]="settings" nz-button nzType="text" aria-label="Settings">
+        <div>
+          <i nz-icon nzType="setting" nzTheme="fill" aria-hidden="true"></i>
+        </div>
+        <i nz-icon nzType="caret-down" nzTheme="fill" aria-hidden="true"></i>
+      </button>
+      <nz-dropdown-menu #settings="nzDropdownMenu">
+        <div nz-menu class="navbar-menu">
+          <div nz-menu-group nzTitle="Users and groups" role="group" aria-label="Users and groups">
             <a nz-menu-item href="#" [routerLink]="['settings', 'user']"><span nz-icon nzType="team" nzTheme="outline" aria-hidden="true"></span>{{ 'navbar_users' | translate }}</a>
             <a nz-menu-item href="#" [routerLink]="['settings', 'group']"><span nz-icon nzType="apartment" nzTheme="outline" aria-hidden="true"></span>{{ 'navbar_groups' | translate }}</a>
           </div>
@@ -138,30 +162,34 @@
             <a nz-menu-item href="#" [routerLink]="['settings', 'worker-model']"><span nz-icon nzType="container" nzTheme="outline" aria-hidden="true"></span>{{ 'navbar_worker_models' | translate }}</a>
             <a nz-menu-item href="#" [routerLink]="['settings', 'action']"><span nz-icon nzType="thunderbolt" nzTheme="outline" aria-hidden="true"></span>{{ 'navbar_actions' | translate }}</a>
           </div>
-        }
-
-        @if (currentAuthSummary) {
-          <div nz-menu-divider></div>
-          <a nz-menu-item (click)="clickLogout()" role="button" tabindex="0"
-            (keydown.enter)="clickLogout()"><span nz-icon nzType="logout" nzTheme="outline" aria-hidden="true"></span>{{ 'navbar_disconnect' | translate }}</a>
-        }
-      </div>
-    </nz-dropdown-menu>
+        </div>
+      </nz-dropdown-menu>
+    }
 
     <!-- THEME -->
-    <button class="theme-trigger" nz-popover [nzPopoverContent]="popupTemplateTheme" nzPopoverTrigger="click"
-      nzPopoverPlacement="bottomRight" nzPopoverOverlayClassName="theme-popup" [(nzPopoverVisible)]="themePopupVisible"
+    <button nz-dropdown [nzDropdownMenu]="themeMenu" nz-button nzType="text"
       [attr.aria-label]="'navbar_theme' | translate" [title]="'navbar_theme' | translate">
-      <i nz-icon [nzType]="themeIcon" nzTheme="outline" aria-hidden="true"></i>
+      <div>
+        <i nz-icon [nzType]="themeIcon" nzTheme="outline" aria-hidden="true"></i>
+      </div>
+      <i nz-icon nzType="caret-down" nzTheme="fill" aria-hidden="true"></i>
     </button>
-    <ng-template #popupTemplateTheme>
-      <nz-radio-group role="group" [attr.aria-label]="'navbar_theme' | translate" nzSize="small" [ngModel]="themeMode"
-        (ngModelChange)="changeTheme($event)">
-        <label nz-radio-button nzValue="auto">{{ 'navbar_theme_auto' | translate }}</label>
-        <label nz-radio-button nzValue="light">{{ 'navbar_theme_light' | translate }}</label>
-        <label nz-radio-button nzValue="night">{{ 'navbar_theme_dark' | translate }}</label>
-      </nz-radio-group>
-    </ng-template>
+    <nz-dropdown-menu #themeMenu="nzDropdownMenu">
+      <div nz-menu class="navbar-menu">
+        <div nz-menu-group [nzTitle]="'navbar_theme' | translate" role="group" [attr.aria-label]="'navbar_theme' | translate">
+          @for (t of themeModes; track t.value) {
+            <a nz-menu-item class="navbar-menu-choice" role="menuitemradio" tabindex="0" [attr.aria-checked]="t.value === themeMode" [nzSelected]="t.value === themeMode"
+              (click)="changeTheme(t.value)" (keydown.enter)="changeTheme(t.value)">
+              <span nz-icon [nzType]="t.icon" nzTheme="outline" aria-hidden="true"></span>
+              <span class="navbar-menu-label">{{ t.label | translate }}</span>
+              @if (t.value === themeMode) {
+                <span nz-icon nzType="check" nzTheme="outline" class="navbar-menu-check" aria-hidden="true"></span>
+              }
+            </a>
+          }
+        </div>
+      </div>
+    </nz-dropdown-menu>
 
     <!-- HELP -->
     @if (help?.content?.length > 0) {

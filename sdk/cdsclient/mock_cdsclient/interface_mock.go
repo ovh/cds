@@ -8264,18 +8264,18 @@ func (mr *MockInterfaceMockRecorder) AuthSessionDelete(username, id any) *gomock
 }
 
 // AuthSessionGet mocks base method.
-func (m *MockInterface) AuthSessionGet(id string) (sdk.AuthCurrentConsumerResponse, error) {
+func (m *MockInterface) AuthSessionGet(ctx context.Context, id string) (sdk.AuthCurrentConsumerResponse, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "AuthSessionGet", id)
+	ret := m.ctrl.Call(m, "AuthSessionGet", ctx, id)
 	ret0, _ := ret[0].(sdk.AuthCurrentConsumerResponse)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // AuthSessionGet indicates an expected call of AuthSessionGet.
-func (mr *MockInterfaceMockRecorder) AuthSessionGet(id any) *gomock.Call {
+func (mr *MockInterfaceMockRecorder) AuthSessionGet(ctx, id any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AuthSessionGet", reflect.TypeOf((*MockInterface)(nil).AuthSessionGet), id)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AuthSessionGet", reflect.TypeOf((*MockInterface)(nil).AuthSessionGet), ctx, id)
 }
 
 // AuthSessionListByUser mocks base method.
@@ -15507,18 +15507,18 @@ func (mr *MockAuthClientMockRecorder) AuthSessionDelete(username, id any) *gomoc
 }
 
 // AuthSessionGet mocks base method.
-func (m *MockAuthClient) AuthSessionGet(id string) (sdk.AuthCurrentConsumerResponse, error) {
+func (m *MockAuthClient) AuthSessionGet(ctx context.Context, id string) (sdk.AuthCurrentConsumerResponse, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "AuthSessionGet", id)
+	ret := m.ctrl.Call(m, "AuthSessionGet", ctx, id)
 	ret0, _ := ret[0].(sdk.AuthCurrentConsumerResponse)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // AuthSessionGet indicates an expected call of AuthSessionGet.
-func (mr *MockAuthClientMockRecorder) AuthSessionGet(id any) *gomock.Call {
+func (mr *MockAuthClientMockRecorder) AuthSessionGet(ctx, id any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AuthSessionGet", reflect.TypeOf((*MockAuthClient)(nil).AuthSessionGet), id)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AuthSessionGet", reflect.TypeOf((*MockAuthClient)(nil).AuthSessionGet), ctx, id)
 }
 
 // AuthSessionListByUser mocks base method.

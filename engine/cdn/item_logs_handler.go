@@ -241,13 +241,8 @@ func (s *Service) getItemLogsLinesHandler() service.Handler {
 
 		// Only admin can use the parameter 'cacheRefresh*'
 		if opts.cacheClean || opts.cacheSource != "" {
-			sessionID := s.sessionID(ctx)
-			data, err := s.Client.AuthSessionGet(sessionID)
-			if err != nil {
+			if err := s.sudoSession(ctx, r, fmt.Sprintf("reading log lines of item %s/%s (cache clean: %t, cache source: %q)", itemType, apiRef, opts.cacheClean, opts.cacheSource)); err != nil {
 				return err
-			}
-			if data.Consumer.AuthConsumerUser.AuthentifiedUser.Ring != sdk.UserRingAdmin {
-				return sdk.WithStack(sdk.ErrUnauthorized)
 			}
 		}
 

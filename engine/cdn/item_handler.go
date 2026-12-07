@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"fmt"
 	"net/http"
 	"strconv"
 
@@ -98,13 +99,8 @@ func (s *Service) getItemHandler() service.Handler {
 		// Only admin can use the parameter 'withDecryption'
 		var opts []gorpmapper.GetOptionFunc
 		if withDecryption {
-			sessionID := s.sessionID(ctx)
-			data, err := s.Client.AuthSessionGet(sessionID)
-			if err != nil {
+			if err := s.sudoSession(ctx, r, fmt.Sprintf("reading item %s/%s with decryption", itemType, apiRef)); err != nil {
 				return err
-			}
-			if data.Consumer.AuthConsumerUser.AuthentifiedUser.Ring != sdk.UserRingAdmin {
-				return sdk.WithStack(sdk.ErrUnauthorized)
 			}
 			opts = append(opts, gorpmapper.GetOptions.WithDecryption)
 		}

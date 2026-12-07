@@ -77,9 +77,13 @@
                     </a>
                   }
                   @case ('router-link') {
-                    <a [routerLink]="c.selector.link">
+                    @if (c.selector.link) {
+                      <a [routerLink]="c.selector.link">
+                        {{c.selector.value}}
+                      </a>
+                    } @else {
                       {{c.selector.value}}
-                    </a>
+                    }
                   }
                   @case ('router-link-with-icons') {
                     <a [routerLink]="c.selector.link">{{c.selector.value}}</a>
