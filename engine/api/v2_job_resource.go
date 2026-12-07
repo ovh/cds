@@ -560,6 +560,8 @@ var jobResourceMetrics struct {
 	verdicts      *stats.Int64Measure
 	workers       *stats.Int64Measure
 	maxWorkers    *stats.Int64Measure
+	containers    *stats.Int64Measure
+	maxContainers *stats.Int64Measure
 	vcpu          *stats.Int64Measure
 	maxVCPU       *stats.Int64Measure
 	limitReached  *stats.Int64Measure
@@ -582,6 +584,8 @@ func (api *API) initJobResourceMetrics(ctx context.Context) error {
 	m.verdicts = stats.Int64("cds/api/job_resource/verdicts", "finished jobs per verdict", stats.UnitDimensionless)
 	m.workers = stats.Int64("cds/api/job_resource/hatchery_workers", "workers of a hatchery", stats.UnitDimensionless)
 	m.maxWorkers = stats.Int64("cds/api/job_resource/hatchery_max_workers", "maximum workers of a hatchery", stats.UnitDimensionless)
+	m.containers = stats.Int64("cds/api/job_resource/hatchery_containers", "containers of a hatchery limiting them: workers, services and stopped ones", stats.UnitDimensionless)
+	m.maxContainers = stats.Int64("cds/api/job_resource/hatchery_max_containers", "maximum containers of a hatchery", stats.UnitDimensionless)
 	m.vcpu = stats.Int64("cds/api/job_resource/hatchery_vcpu", "vCPU allocated by a hatchery", stats.UnitDimensionless)
 	m.maxVCPU = stats.Int64("cds/api/job_resource/hatchery_max_vcpu", "maximum vCPU of a hatchery", stats.UnitDimensionless)
 	m.limitReached = stats.Int64("cds/api/job_resource/hatchery_limit_reached", "1 when the limit made the hatchery decline a job", stats.UnitDimensionless)
@@ -599,6 +603,8 @@ func (api *API) initJobResourceMetrics(ctx context.Context) error {
 		telemetry.NewViewCount("cds/api/job_resource/verdicts", m.verdicts, append(keys, telemetry.MustNewKey(tagJobResourceVerdict))),
 		telemetry.NewViewLast("cds/api/job_resource/hatchery_workers", m.workers, keys),
 		telemetry.NewViewLast("cds/api/job_resource/hatchery_max_workers", m.maxWorkers, keys),
+		telemetry.NewViewLast("cds/api/job_resource/hatchery_containers", m.containers, keys),
+		telemetry.NewViewLast("cds/api/job_resource/hatchery_max_containers", m.maxContainers, keys),
 		telemetry.NewViewLast("cds/api/job_resource/hatchery_vcpu", m.vcpu, keys),
 		telemetry.NewViewLast("cds/api/job_resource/hatchery_max_vcpu", m.maxVCPU, keys),
 		telemetry.NewViewLast("cds/api/job_resource/hatchery_limit_reached", m.limitReached, append(keys, telemetry.MustNewKey(tagJobResourceLimit))),
@@ -683,6 +689,8 @@ func (api *API) recordHatcheryCapacityMetrics(ctx context.Context) error {
 		stats.Record(mctx,
 			m.workers.M(v.Capacity.Workers),
 			m.maxWorkers.M(v.Capacity.MaxWorkers),
+			m.containers.M(v.Capacity.Containers),
+			m.maxContainers.M(v.Capacity.MaxContainers),
 			m.vcpu.M(v.Capacity.VCPU),
 			m.maxVCPU.M(v.Capacity.MaxVCPU),
 			m.cpuUsed.M(cpuUsed),
@@ -694,7 +702,7 @@ func (api *API) recordHatcheryCapacityMetrics(ctx context.Context) error {
 		for _, l := range v.Capacity.LimitReached {
 			reached[l] = true
 		}
-		for _, l := range []string{sdk.HatcheryLimitWorkers, sdk.HatcheryLimitVCPU, sdk.HatcheryLimitMemory, sdk.HatcheryLimitProvider} {
+		for _, l := range []string{sdk.HatcheryLimitWorkers, sdk.HatcheryLimitVCPU, sdk.HatcheryLimitMemory, sdk.HatcheryLimitProvider, sdk.HatcheryLimitContainers} {
 			var n int64
 			if reached[l] {
 				n = 1

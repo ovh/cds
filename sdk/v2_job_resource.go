@@ -26,10 +26,23 @@ const (
 )
 
 const (
-	HatcheryLimitWorkers  = "workers"
-	HatcheryLimitVCPU     = "vcpu"
-	HatcheryLimitMemory   = "memory"
-	HatcheryLimitProvider = "provider"
+	HatcheryLimitWorkers    = "workers"
+	HatcheryLimitVCPU       = "vcpu"
+	HatcheryLimitMemory     = "memory"
+	HatcheryLimitProvider   = "provider"
+	HatcheryLimitContainers = "containers"
+)
+
+// What the groups of a hatchery capacity are, and what they count, see job-resource-report.md §2.
+const (
+	HatcheryCapacityByEngine = "engine"
+	HatcheryCapacityByFlavor = "flavor"
+
+	HatcheryCapacityWorker      = "worker"
+	HatcheryCapacityService     = "service"
+	HatcheryCapacityStopped     = "stopped"
+	HatcheryCapacityProvisioned = "provisioned"
+	HatcheryCapacityError       = "error"
 )
 
 // V2JobResourceUsage: CPU in cores, memory in bytes, pressures as a 0-1 share of the measured duration.
@@ -191,8 +204,8 @@ func (r V2JobResourceReport) computeVerdict(t V2JobResourceThresholds) V2JobReso
 	if r.Usage.OOMKills > 0 {
 		return V2JobResourceVerdictOOM
 	}
-	if (r.MemoryRatio != nil && *r.MemoryRatio >= t.UndersizedMemoryRatio) ||
-		r.Usage.CPUPressure >= t.UndersizedPressure || r.Usage.MemoryPressure >= t.UndersizedPressure {
+	// CPU pressure is left out: a job using every core it sees stalls on CPU whatever its size.
+	if !r.Allocation.Default && ((r.MemoryRatio != nil && *r.MemoryRatio >= t.UndersizedMemoryRatio) || r.Usage.MemoryPressure >= t.UndersizedPressure) {
 		return V2JobResourceVerdictUndersized
 	}
 	// Without a CPU limit, memory decides alone; a CPU limit with no measure is not oversized.
@@ -297,6 +310,20 @@ type HatcheryCapacity struct {
 	Memory       int64    `json:"memory"`
 	MaxMemory    int64    `json:"max_memory"`
 	LimitReached []string `json:"limit_reached,omitempty"`
+	// Containers counts workers, services and stopped containers, for a hatchery limiting them.
+	Containers    int64                   `json:"containers,omitempty"`
+	MaxContainers int64                   `json:"max_containers,omitempty"`
+	GroupedBy     string                  `json:"grouped_by,omitempty"`
+	Groups        []HatcheryCapacityGroup `json:"groups,omitempty"`
+}
+
+// HatcheryCapacityGroup: a docker engine or a flavor; a zero Max means no limit of its own.
+type HatcheryCapacityGroup struct {
+	Name   string           `json:"name"`
+	Max    int64            `json:"max,omitempty"`
+	VCPU   int64            `json:"vcpu,omitempty"`
+	Memory int64            `json:"memory,omitempty"`
+	Counts map[string]int64 `json:"counts"`
 }
 
 type HatcheryCapacityView struct {
