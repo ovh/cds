@@ -38,6 +38,7 @@ func (api *API) InitRouter() {
 	// Auth
 	r.Handle("/auth/driver", ScopeNone(), r.GET(api.getAuthDriversHandler, service.OverrideAuth(service.NoAuthMiddleware)))
 	r.Handle("/auth/me", Scope(sdk.AuthConsumerScopeUser), r.GET(api.getAuthMe))
+	r.Handle("/auth/me/ring", Scope(sdk.AuthConsumerScopeUser), r.PUT(api.putAuthMeRingHandler))
 	r.Handle("/auth/scope", ScopeNone(), r.GET(api.getAuthScopesHandler, service.OverrideAuth(service.NoAuthMiddleware)))
 	r.Handle("/auth/consumer/local/signup", ScopeNone(), r.POST(api.postAuthLocalSignupHandler, service.OverrideAuth(service.NoAuthMiddleware)))
 	r.Handle("/auth/consumer/local/signin", ScopeNone(), r.POST(api.postAuthLocalSigninHandler, service.OverrideAuth(service.NoAuthMiddleware), MaintenanceAware()))

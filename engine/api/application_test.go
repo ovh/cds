@@ -96,6 +96,7 @@ func TestUpdateAsCodeApplicationHandler(t *testing.T) {
 		InsecureSkipVerifyTLS: true,
 		SessionToken:          jwt,
 	})
+	assets.AddSessionBrowserToClient(t, client, tsURL, jwt)
 
 	UUID := sdk.UUID()
 

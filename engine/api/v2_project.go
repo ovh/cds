@@ -255,6 +255,7 @@ func (api *API) getProjectV2AccessHandler() ([]service.RbacChecker, service.Hand
 			if err != nil {
 				return sdk.NewErrorWithStack(err, sdk.ErrUnauthorized)
 			}
+			api.setSessionRing(ctx, consumer, session, sdk.SessionBrowserFromHeaders(req.Header))
 
 			if consumer.Disabled {
 				return sdk.WrapError(sdk.ErrUnauthorized, "consumer (%s) is disabled", consumer.ID)

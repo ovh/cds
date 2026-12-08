@@ -16,12 +16,15 @@ import (
 
 	"github.com/ovh/cds/engine/api/authentication"
 	"github.com/ovh/cds/engine/api/authentication/corpsso"
+	"github.com/ovh/cds/engine/api/database/gorpmapping"
 	corpssodriver "github.com/ovh/cds/engine/api/driver/corpsso"
 	"github.com/ovh/cds/engine/api/group"
 	"github.com/ovh/cds/engine/api/organization"
 	"github.com/ovh/cds/engine/api/project"
 	"github.com/ovh/cds/engine/api/test/assets"
 	"github.com/ovh/cds/engine/api/user"
+	"github.com/ovh/cds/engine/featureflipping"
+	"github.com/ovh/cds/engine/service"
 	"github.com/ovh/cds/sdk"
 	"github.com/ovh/cds/sdk/gpg"
 )
@@ -327,12 +330,13 @@ func Test_postAuthSigninHandler_WithCorporateSSO(t *testing.T) {
 	cfg.Token.KeySigningKey.KeySigningKey = "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nmDMEXF1XRhYJKwYBBAHaRw8BAQdABEHVkfddwOIEFd7V0hsGrudgRuOlnV4/VSK6\nYJGFag+0HnRlc3QtbG9ja2VyIDx0ZXN0QGxvbGNhdC5ob3N0PoiQBBMWCAA4FiEE\nBN0dlUe5Vi8hx0ZsWXCoyV8Z2eQFAlxdV0YCGwMFCwkIBwIGFQoJCAsCBBYCAwEC\nHgECF4AACgkQWXCoyV8Z2eQt5gEAycwThBk4CzuQ8XtPvLA/kml3Jkclgw6ACGsP\nYOrnz+gA/2XOjnhYOA6S3sn9g4UMVtON8TofBMTTSqCdgrghu3kFuDgEXF1XRhIK\nKwYBBAGXVQEFAQEHQGlq7X9fCeXKxlmcWgT+fFJyS1MlL2uwKQteXl8yIadwAwEI\nB4h4BBgWCAAgFiEEBN0dlUe5Vi8hx0ZsWXCoyV8Z2eQFAlxdV0YCGwwACgkQWXCo\nyV8Z2eR4rgD/cPn9TStAoXc4Pa+sKgAFmG3NVCNln8FtkH5cQ1g0ouUA/AzcLTL4\nVQHT6ArvDWzJKKrh2PepZ5PVMS/Hwh/GDH4J\n=n1Ws\n-----END PGP PUBLIC KEY BLOCK-----"
 	cfg.Token.KeySigningKey.SigningKeyClaim = "key"
 	cfg.AllowedOrganizations = api.Config.Auth.AllowedOrganizations
+	cfg.MFASupportEnabled = true
 
 	require.NoError(t, organization.Insert(context.TODO(), db, &sdk.Organization{Name: "planet-express"}))
 
 	api.AuthenticationDrivers[sdk.ConsumerCorporateSSO] = corpsso.NewDriver(cfg)
 
-	var requestedJWS string
+	var requestedJWS, adminJWS string
 
 	t.Run("Test_getAuthAskSigninHandler_WithCorporateSSO", func(t *testing.T) {
 		uri := api.Router.GetRoute(http.MethodGet, api.getAuthAskSigninHandler, map[string]string{
@@ -357,8 +361,20 @@ func Test_postAuthSigninHandler_WithCorporateSSO(t *testing.T) {
 		requestedJWS = redirectInfo.Body["request"]
 		var data = sdk.AuthConsumerSigninRequest{}
 		data["state"] = requestedJWS
-		_, err := api.AuthenticationDrivers[sdk.ConsumerCorporateSSO].GetDriver().(sdk.DriverWithSigninStateToken).CheckSigninStateToken(data)
+		state, err := api.AuthenticationDrivers[sdk.ConsumerCorporateSSO].GetDriver().(sdk.DriverWithSigninStateToken).CheckSigninStateToken(data)
 		require.NoError(t, err)
+		require.Empty(t, state.SessionRing)
+
+		req = assets.NewRequest(t, "GET", uri+"?require_mfa=true&session_ring=ADMIN", nil)
+		rec = httptest.NewRecorder()
+		api.Router.Mux.ServeHTTP(rec, req)
+		require.Equal(t, 200, rec.Code)
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &redirectInfo))
+		adminJWS = redirectInfo.Body["request"]
+		data["state"] = adminJWS
+		state, err = api.AuthenticationDrivers[sdk.ConsumerCorporateSSO].GetDriver().(sdk.DriverWithSigninStateToken).CheckSigninStateToken(data)
+		require.NoError(t, err)
+		require.Equal(t, sdk.UserRingAdmin, state.SessionRing)
 	})
 
 	t.Run("Test_postAuthSigninHandler_WithCorporateSSO", func(t *testing.T) {
@@ -402,6 +418,140 @@ func Test_postAuthSigninHandler_WithCorporateSSO(t *testing.T) {
 		require.Equal(t, sdk.ConsumerCorporateSSO, consumer.Type)
 
 		t.Logf("consumer %s: %+v", consumer.Type, consumer.AuthConsumerUser.Data)
+	})
+
+	t.Run("Test_postAuthSigninHandler_WithCorporateSSO_SessionRing", func(t *testing.T) {
+		admin := sdk.AuthentifiedUser{Username: "hermesconrad", Fullname: "Hermes Conrad", Ring: sdk.UserRingAdmin}
+		require.NoError(t, user.Insert(context.TODO(), db, &admin))
+		t.Cleanup(func() { require.NoError(t, user.DeleteByID(api.mustDB(), admin.ID)) })
+		require.NoError(t, user.InsertContact(context.TODO(), db, &sdk.UserContact{
+			Primary:  true,
+			Type:     sdk.UserContactTypeEmail,
+			UserID:   admin.ID,
+			Value:    "hermesconrad@planet-express.futurama",
+			Verified: true,
+		}))
+
+		signinURI := api.Router.GetRoute(http.MethodPost, api.postAuthSigninHandler, map[string]string{
+			"consumerType": string(sdk.ConsumerCorporateSSO),
+		})
+		meURI := api.Router.GetRoute(http.MethodGet, api.getAuthMe, nil)
+		ringURI := api.Router.GetRoute(http.MethodPut, api.putAuthMeRingHandler, nil)
+		require.NotEmpty(t, ringURI)
+
+		// A browser: the session jwt and the cookies the API set
+		var jwt string
+		browser := map[string]string{}
+		send := func(req *http.Request, withCookies bool) *httptest.ResponseRecorder {
+			if jwt != "" {
+				req.Header.Set("Authorization", "Bearer "+jwt)
+			}
+			if withCookies {
+				for name, value := range browser {
+					req.AddCookie(&http.Cookie{Name: name, Value: value})
+				}
+			}
+			rec := httptest.NewRecorder()
+			api.Router.Mux.ServeHTTP(rec, req)
+			if withCookies {
+				for _, c := range rec.Result().Cookies() {
+					if c.MaxAge < 0 {
+						delete(browser, c.Name)
+					} else if c.Name != service.JWTCookieName {
+						browser[c.Name] = c.Value
+					}
+				}
+			}
+			return rec
+		}
+		signin := func(state string) {
+			rec := send(assets.NewRequest(t, "POST", signinURI, sdk.AuthConsumerSigninRequest{
+				"state": state,
+				"token": generateToken(t, "hermesconrad"),
+			}), true)
+			require.Equal(t, 200, rec.Code, rec.Body.String())
+			var response sdk.AuthConsumerSigninResponse
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
+			jwt = response.Token
+		}
+		call := func(method, uri string, body interface{}, withCookies bool) (int, sdk.AuthCurrentConsumerResponse) {
+			rec := send(assets.NewRequest(t, method, uri, body), withCookies)
+			var me sdk.AuthCurrentConsumerResponse
+			if rec.Code == http.StatusOK {
+				require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &me))
+			}
+			return rec.Code, me
+		}
+
+		// A normal login starts as a regular user, the MFA the SSO reports is not asked for so it does not count
+		signin(requestedJWS)
+		code, me := call("GET", meURI, nil, true)
+		require.Equal(t, http.StatusOK, code)
+		require.False(t, me.MFA)
+		require.Equal(t, sdk.UserRingUser, me.Ring)
+		sessionID := me.Session.ID
+
+		// During a maintenance, the ring the user holds lets the session raise its ring
+		api.Maintenance = true
+		code, me = call("PUT", ringURI, sdk.AuthSessionRingRequest{Ring: sdk.UserRingMaintainer}, true)
+		api.Maintenance = false
+		require.Equal(t, http.StatusOK, code)
+		require.Equal(t, sdk.UserRingMaintainer, me.Ring)
+
+		// The project list flags the projects that require MFA
+		featureflipping.Init(gorpmapping.Mapper)
+		if existing, err := featureflipping.LoadByName(context.TODO(), gorpmapping.Mapper, api.mustDB(), sdk.FeatureMFARequired); err == nil {
+			require.NoError(t, featureflipping.Delete(api.mustDB(), existing.ID))
+		}
+		protected := assets.InsertTestProject(t, db, api.Cache, sdk.RandomString(10), sdk.RandomString(10))
+		unprotected := assets.InsertTestProject(t, db, api.Cache, sdk.RandomString(10), sdk.RandomString(10))
+		feature := sdk.Feature{Name: sdk.FeatureMFARequired, Rule: "return project_key == \"" + protected.Key + "\""}
+		require.NoError(t, featureflipping.Insert(gorpmapping.Mapper, api.mustDB(), &feature))
+		featureflipping.InvalidateCache(context.TODO(), sdk.FeatureMFARequired)
+		t.Cleanup(func() {
+			require.NoError(t, featureflipping.Delete(api.mustDB(), feature.ID))
+			featureflipping.InvalidateCache(context.TODO(), sdk.FeatureMFARequired)
+		})
+		searchURI := api.Router.GetRouteV2("GET", api.getSearchHandler, nil) + "?type=project&project=" + protected.Key + "&project=" + unprotected.Key
+		rec := send(assets.NewRequest(t, "GET", searchURI, nil), true)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		var results []sdk.SearchResult
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &results))
+		require.Len(t, results, 2)
+		for _, r := range results {
+			require.Equal(t, r.ID == protected.Key, r.MFARequired, "project %s", r.ID)
+		}
+
+		// Admin needs to validate MFA on this driver
+		code, _ = call("PUT", ringURI, sdk.AuthSessionRingRequest{Ring: sdk.UserRingAdmin}, true)
+		require.Equal(t, http.StatusForbidden, code)
+
+		// Validating MFA from the browser keeps its session and opens its admin window
+		signin(adminJWS)
+		code, me = call("GET", meURI, nil, true)
+		require.Equal(t, http.StatusOK, code)
+		require.Equal(t, sessionID, me.Session.ID)
+		require.Equal(t, sdk.UserRingAdmin, me.Ring)
+		require.True(t, me.MFA, "the browser validated MFA")
+
+		// The same session used without the browser cookies is a regular user
+		code, me = call("GET", meURI, nil, false)
+		require.Equal(t, http.StatusOK, code)
+		require.Equal(t, sdk.UserRingUser, me.Ring)
+		require.False(t, me.MFA)
+
+		// Lowering closes the admin window: choosing admin again from the browser is not enough
+		adminGrant := browser[sdk.SessionAdminGrantCookie]
+		require.NotEmpty(t, adminGrant)
+		code, me = call("PUT", ringURI, sdk.AuthSessionRingRequest{Ring: sdk.UserRingUser}, true)
+		require.Equal(t, http.StatusOK, code)
+		require.Equal(t, sdk.UserRingUser, me.Ring)
+		require.True(t, me.MFA, "lowering the ring keeps the project MFA window open")
+		browser[sdk.SessionRingCookie] = sdk.UserRingAdmin
+		browser[sdk.SessionAdminGrantCookie] = adminGrant
+		code, me = call("GET", meURI, nil, true)
+		require.Equal(t, http.StatusOK, code)
+		require.Equal(t, sdk.UserRingUser, me.Ring)
 	})
 }
 

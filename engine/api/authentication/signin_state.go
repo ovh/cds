@@ -15,6 +15,7 @@ func NewDefaultSigninStateToken(signinState sdk.AuthSigninConsumerToken) (string
 		IssuedAt:          now.Unix(),
 		IsFirstConnection: signinState.IsFirstConnection,
 		LinkUser:          signinState.LinkUser,
+		SessionRing:       signinState.SessionRing,
 	}
 	return SignJWS(payload, now, sdk.AuthSigninConsumerTokenDuration)
 }

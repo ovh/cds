@@ -9,9 +9,13 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"net/http/cookiejar"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -45,6 +49,7 @@ import (
 	"github.com/ovh/cds/engine/api/workflow"
 	"github.com/ovh/cds/engine/cache"
 	"github.com/ovh/cds/engine/gorpmapper"
+	enginetest "github.com/ovh/cds/engine/test"
 	"github.com/ovh/cds/sdk"
 	"github.com/ovh/cds/sdk/jws"
 )
@@ -324,11 +329,61 @@ func InsertAdminUser(t *testing.T, db gorpmapper.SqlExecutorWithTx) (*sdk.Authen
 
 	session, err := authentication.NewSession(context.TODO(), db, &consumer.AuthConsumer, 5*time.Minute)
 	require.NoError(t, err, "cannot create auth session")
-
 	jwt, err := authentication.NewSessionJWT(session, "")
 	require.NoError(t, err, "cannot create jwt")
+	raiseSessionRing(t, session, jwt, sdk.UserRingAdmin)
 
 	return u, jwt
+}
+
+// sessionBrowsers holds by jwt what the browser of a test session raised, sent as cookies with its requests.
+var sessionBrowsers sync.Map
+
+// raiseSessionRing raises a test session like a user does from the UI.
+func raiseSessionRing(t *testing.T, session *sdk.AuthSession, jwt, ring string) {
+	b := sdk.SessionBrowser{Ring: ring}
+	if ring == sdk.UserRingAdmin {
+		cfg := enginetest.LoadTestingConf(t, sdk.TypeAPI)
+		redisDbIndex, err := strconv.Atoi(cfg["redisDbIndex"])
+		require.NoError(t, err)
+		store, err := cache.NewRedisStore(sdk.RedisConf{Host: cfg["redisHost"], Password: cfg["redisPassword"], DbIndex: redisDbIndex}, 60)
+		require.NoError(t, err)
+		defer store.Client.Close()
+		b.AdminGrant, err = authentication.NewGrant(store, authentication.GrantAdmin, session.ID)
+		require.NoError(t, err, "cannot raise auth session to %s", ring)
+	}
+	sessionBrowsers.Store(jwt, b)
+}
+
+func sessionBrowserCookies(jwt string) []*http.Cookie {
+	v, ok := sessionBrowsers.Load(jwt)
+	if !ok {
+		return nil
+	}
+	b := v.(sdk.SessionBrowser)
+	cookies := []*http.Cookie{{Name: sdk.SessionRingCookie, Value: b.Ring}}
+	if b.AdminGrant != "" {
+		cookies = append(cookies, &http.Cookie{Name: sdk.SessionAdminGrantCookie, Value: b.AdminGrant})
+	}
+	return cookies
+}
+
+func addSessionBrowserCookies(req *http.Request, jwt string) {
+	for _, c := range sessionBrowserCookies(jwt) {
+		req.AddCookie(c)
+	}
+}
+
+// AddSessionBrowserToClient makes a client given the jwt of a test session send what its browser raised.
+func AddSessionBrowserToClient(t *testing.T, client cdsclient.Interface, host, jwt string) {
+	u, err := url.Parse(host)
+	require.NoError(t, err)
+	jar, err := cookiejar.New(nil)
+	require.NoError(t, err)
+	jar.SetCookies(u, sessionBrowserCookies(jwt))
+	client.HTTPClient().Jar = jar
+	client.HTTPNoTimeoutClient().Jar = jar
+	client.HTTPWebsocketClient().Jar = jar
 }
 
 // DeleteAdmins delete all cds admins from database.
@@ -375,9 +430,9 @@ func InsertMaintainerUser(t *testing.T, db gorpmapper.SqlExecutorWithTx) (*sdk.A
 
 	session, err := authentication.NewSession(context.TODO(), db, &consumer.AuthConsumer, 5*time.Minute)
 	require.NoError(t, err, "cannot create auth session")
-
 	jwt, err := authentication.NewSessionJWT(session, "")
 	require.NoError(t, err, "cannot create jwt")
+	raiseSessionRing(t, session, jwt, sdk.UserRingMaintainer)
 
 	return u, jwt
 }
@@ -449,6 +504,7 @@ func InsertLambdaUserInOrganization(t *testing.T, db gorpmapper.SqlExecutorWithT
 func AuthentifyRequest(t *testing.T, req *http.Request, _ *sdk.AuthentifiedUser, jwt string) {
 	auth := "Bearer " + jwt
 	req.Header.Add("Authorization", auth)
+	addSessionBrowserCookies(req, jwt)
 }
 
 func NewAuthentifiedStringRequest(t *testing.T, _ *sdk.AuthentifiedUser, pass, method, uri string, i string) *http.Request {
@@ -537,6 +593,7 @@ func NewJWTAuthentifiedRequest(t *testing.T, jwt string, method, uri string, i i
 
 	auth := "Bearer " + jwt
 	req.Header.Add("Authorization", auth)
+	addSessionBrowserCookies(req, jwt)
 
 	for _, m := range mods {
 		m(req)
@@ -556,6 +613,7 @@ func NewXSRFJWTAuthentifiedRequest(t *testing.T, jwt, xsrf string, method, uri s
 	}
 
 	req.AddCookie(&c)
+	addSessionBrowserCookies(req, jwt)
 	return req
 }
 
@@ -613,6 +671,7 @@ func NewJWTAuthentifiedMultipartRequest(t *testing.T, jwt string, method, uri st
 
 	auth := "Bearer " + jwt
 	req.Header.Add("Authorization", auth)
+	addSessionBrowserCookies(req, jwt)
 
 	date := sdk.FormatDateRFC5322(time.Now())
 	req.Header.Set("Date", date)

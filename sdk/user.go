@@ -15,6 +15,36 @@ const (
 	UserRingUser       = "USER"
 )
 
+// IsValidUserRing returns true for a known ring.
+func IsValidUserRing(ring string) bool {
+	switch ring {
+	case UserRingAdmin, UserRingMaintainer, UserRingUser:
+		return true
+	}
+	return false
+}
+
+func userRingLevel(ring string) int {
+	switch ring {
+	case UserRingAdmin:
+		return 2
+	case UserRingMaintainer:
+		return 1
+	}
+	return 0
+}
+
+// LowestUserRing returns the least privileged of the given rings, an unknown ring counts as USER.
+func LowestUserRing(a, b string) string {
+	if userRingLevel(b) < userRingLevel(a) {
+		a = b
+	}
+	if !IsValidUserRing(a) {
+		return UserRingUser
+	}
+	return a
+}
+
 type Identifiable interface {
 	GetUsername() string
 	GetEmail() string

@@ -10,4 +10,5 @@ const (
 	contextDriverManifest
 	contextDate
 	contextWorker
+	contextSessionMFA
 )

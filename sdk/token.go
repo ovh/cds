@@ -291,6 +291,65 @@ type AuthCurrentConsumerResponse struct {
 	Consumer       AuthUserConsumer   `json:"consumer"`
 	Session        AuthSession        `json:"session"`
 	DriverManifest AuthDriverManifest `json:"driver_manifest"`
+	// Ring the session runs with.
+	Ring string `json:"ring"`
+	// MFA is validated for the session in this browser: the projects that require it are reachable.
+	MFA bool `json:"mfa"`
+}
+
+// AuthSessionRingRequest sets the ring of the current session.
+type AuthSessionRingRequest struct {
+	Ring string `json:"ring"`
+}
+
+// Cookies a browser keeps for its session, and headers a service forwards them with, see specs/session-ring.md.
+const (
+	SessionRingCookie       = "cds_session_ring"
+	SessionMFAGrantCookie   = "cds_mfa_grant"
+	SessionAdminGrantCookie = "cds_admin_grant"
+	SessionRingHeader       = "X-Cds-Session-Ring"
+	SessionAdminGrantHeader = "X-Cds-Session-Admin-Grant"
+)
+
+// SessionBrowser is what a browser raised for its session: the ring it chose and the MFA windows it opened.
+type SessionBrowser struct {
+	Ring       string
+	MFAGrant   string
+	AdminGrant string
+}
+
+// SessionBrowserFromCookies reads it from a browser request.
+func SessionBrowserFromCookies(req *http.Request) SessionBrowser {
+	var b SessionBrowser
+	if c, err := req.Cookie(SessionRingCookie); err == nil {
+		b.Ring = c.Value
+	}
+	if c, err := req.Cookie(SessionMFAGrantCookie); err == nil {
+		b.MFAGrant = c.Value
+	}
+	if c, err := req.Cookie(SessionAdminGrantCookie); err == nil {
+		b.AdminGrant = c.Value
+	}
+	return b
+}
+
+// SessionBrowserFromHeaders reads it from a service checking an access on behalf of a session. The MFA window is
+// not forwarded: services do not check the MFA a project requires.
+func SessionBrowserFromHeaders(h http.Header) SessionBrowser {
+	return SessionBrowser{
+		Ring:       h.Get(SessionRingHeader),
+		AdminGrant: h.Get(SessionAdminGrantHeader),
+	}
+}
+
+// SetHeaders forwards it to the API.
+func (b SessionBrowser) SetHeaders(h http.Header) {
+	if b.Ring != "" {
+		h.Set(SessionRingHeader, b.Ring)
+	}
+	if b.AdminGrant != "" {
+		h.Set(SessionAdminGrantHeader, b.AdminGrant)
+	}
 }
 
 // AuthConsumerType constant to identify what is the driver used to create a consumer.
@@ -454,6 +513,8 @@ type AuthUserConsumerData struct {
 	// aggregates by router auth middleware
 	Service *Service `json:"-" db:"-"`
 	Worker  *Worker  `json:"-" db:"-"`
+	// SessionRing is the ring the current session runs with, empty means the user's ring.
+	SessionRing string `json:"-" db:"-"`
 }
 
 type AuthConsumerHatcheryData struct {
@@ -558,13 +619,22 @@ func (c AuthUserConsumer) GetGroupIDs() []int64 {
 	return groupIDs
 }
 
+// Ring returns the ring the consumer acts with: its session ring when set, else its user's ring.
+func (c AuthUserConsumer) Ring() string {
+	if c.AuthConsumerUser.SessionRing != "" {
+		return c.AuthConsumerUser.SessionRing
+	}
+	return c.AuthConsumerUser.AuthentifiedUser.Ring
+}
+
 func (c AuthUserConsumer) Admin() bool {
 	// Worker and Service can't be considered as admin
-	return c.AuthConsumerUser.AuthentifiedUser.Ring == UserRingAdmin && c.AuthConsumerUser.Worker == nil && c.AuthConsumerUser.Service == nil
+	return c.Ring() == UserRingAdmin && c.AuthConsumerUser.Worker == nil && c.AuthConsumerUser.Service == nil
 }
 
 func (c AuthUserConsumer) Maintainer() bool {
-	return (c.AuthConsumerUser.AuthentifiedUser.Ring == UserRingMaintainer || c.AuthConsumerUser.AuthentifiedUser.Ring == UserRingAdmin) && c.AuthConsumerUser.Worker == nil && c.AuthConsumerUser.Service == nil
+	ring := c.Ring()
+	return (ring == UserRingMaintainer || ring == UserRingAdmin) && c.AuthConsumerUser.Worker == nil && c.AuthConsumerUser.Service == nil
 }
 
 func (c AuthUserConsumer) GetUsername() string {
@@ -597,12 +667,12 @@ type AuthSession struct {
 	ConsumerID string    `json:"consumer_id" cli:"consumer_id" db:"consumer_id"`
 	ExpireAt   time.Time `json:"expire_at,omitempty" cli:"expire_at" db:"expire_at"`
 	Created    time.Time `json:"created" cli:"created" db:"created"`
-	MFA        bool      `json:"mfa" cli:"mfa" db:"mfa"`
+	// MFA is a legacy column, never set, still part of the session signature.
+	MFA bool `json:"-" db:"mfa"`
 	// aggregates
-	Consumer     *AuthUserConsumer `json:"consumer,omitempty" db:"-"`
-	Groups       []Group           `json:"groups,omitempty" db:"-"`
-	Current      bool              `json:"current,omitempty" cli:"current" db:"-"`
-	LastActivity *time.Time        `json:"last_activity,omitempty" cli:"last_activity,omitempty" db:"-"`
+	Consumer *AuthUserConsumer `json:"consumer,omitempty" db:"-"`
+	Groups   []Group           `json:"groups,omitempty" db:"-"`
+	Current  bool              `json:"current,omitempty" cli:"current" db:"-"`
 }
 
 // AuthSessionJWTClaims is the specific claims format for JWT session.
@@ -658,4 +728,6 @@ type AuthSigninConsumerToken struct {
 	RequireMFA        bool   `json:"require_mfa,omitempty"`
 	IsFirstConnection bool   `json:"is_first_connection,omitempty"`
 	LinkUser          bool   `json:"link_user,omitempty"`
+	// Ring the new session asks to be raised to.
+	SessionRing string `json:"session_ring,omitempty"`
 }

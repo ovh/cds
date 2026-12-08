@@ -2,9 +2,7 @@ import { HttpErrorResponse, HttpEvent, HttpHandler, HttpInterceptor, HttpRequest
 import { Injectable } from '@angular/core';
 import { NavigationStart, Router } from '@angular/router';
 import { TranslateService } from '@ngx-translate/core';
-import { Store } from '@ngxs/store';
 import { ToastService } from 'app/shared/toast/ToastService';
-import { SignoutCurrentUser } from 'app/store/authentication.action';
 import { Observable, throwError } from 'rxjs';
 import { catchError, filter } from 'rxjs/operators';
 
@@ -15,7 +13,6 @@ export class ErrorInterceptor implements HttpInterceptor {
     constructor(
         private _toast: ToastService,
         private _translate: TranslateService,
-        private _store: Store,
         private _router: Router
     ) {
         this._router.events
@@ -56,13 +53,12 @@ export class ErrorInterceptor implements HttpInterceptor {
                         // 194 is the error for "MFA required. See https://github.com/ovh/cds/blob/master/sdk/error.go#L205"
                         if (e.error.id === 194) {
                             if (req.method === 'GET' || confirm(`${e.error.message}.\nYou'll be redirected to authenticate with MFA. Proceed?`)) {
-                                this._store.dispatch(new SignoutCurrentUser()).subscribe(() => {
-                                    this._router.navigate(['/auth/ask-signin/corporate-sso'], {
-                                        queryParams: {
-                                            redirect_uri: this.lastNavigatedURL,
-                                            require_mfa: true
-                                        }
-                                    });
+                                // Validate MFA for the current session, it keeps its ring
+                                this._router.navigate(['/auth/ask-signin/corporate-sso'], {
+                                    queryParams: {
+                                        redirect_uri: this.lastNavigatedURL,
+                                        require_mfa: true
+                                    }
                                 });
                             }
                         }

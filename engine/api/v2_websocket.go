@@ -348,6 +348,7 @@ func (a *API) getWebsocketV2Handler() service.Handler {
 		a.GoRoutines.Exec(ctx, "websocketV2.write-"+wsClient.UUID(), func(ctx context.Context) {
 			a.websocketV2Write(ctx, wsClient, wsClientData)
 		})
+		a.closeWebsocketWithAdminWindow(ctx, r, wsClient)
 
 		return wsClient.Listen(ctx, a.GoRoutines)
 	}

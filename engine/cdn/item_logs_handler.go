@@ -17,6 +17,7 @@ import (
 	"github.com/ovh/cds/engine/service"
 	"github.com/ovh/cds/engine/websocket"
 	"github.com/ovh/cds/sdk"
+	"github.com/ovh/cds/sdk/cdsclient"
 )
 
 type WSLine struct {
@@ -69,6 +70,7 @@ func (s *Service) getItemLogsStreamHandler() service.Handler {
 
 		ctx, cancel := context.WithCancel(s.Router.Background)
 		ctx = context.WithValue(ctx, service.ContextSessionID, sessionID)
+		ctx = cdsclient.WithSessionBrowser(ctx, sdk.SessionBrowserFromCookies(r))
 		defer cancel()
 
 		s.GoRoutines.Exec(ctx, "getItemLogsStreamHandler."+wsClient.UUID(), func(ctx context.Context) {

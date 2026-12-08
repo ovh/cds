@@ -55,6 +55,8 @@ export class AuthCurrentConsumerResponse {
     consumer: AuthConsumer;
     session: AuthSession;
     driver_manifest: AuthDriverManifest;
+    ring: string;
+    mfa: boolean;
 }
 
 export class AuthConsumerSigninResponse {
@@ -114,9 +116,7 @@ export class AuthSession {
     consumer_id: string;
     expire_at: string;
     created: string;
-    mfa: boolean;
     current: boolean;
-    last_activity: string;
 
     // UI fields
     consumer: AuthConsumer;

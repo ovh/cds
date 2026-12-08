@@ -23,6 +23,8 @@ type SearchResult struct {
 	Label       string               `json:"label"`
 	Description string               `json:"description,omitempty"`
 	Variants    SearchResultVariants `json:"variants,omitempty"`
+	// MFARequired is set on a project that requires MFA, when the driver of the session supports it.
+	MFARequired bool `json:"mfa_required,omitempty" db:"-"`
 }
 
 type SearchResultVariants []string

@@ -38,8 +38,9 @@ export class AskSigninComponent implements OnInit, OnDestroy {
             let origin = this._route.snapshot.queryParamMap.get('origin');
             let redirectURI = this._route.snapshot.queryParamMap.get('redirect_uri');
             let requireMFA = this._route.snapshot.queryParamMap.get('require_mfa') === 'true';
+            let sessionRing = this._route.snapshot.queryParamMap.get('session_ring');
 
-            this._authenticationService.askSignin(consumerType, origin, redirectURI, requireMFA)
+            this._authenticationService.askSignin(consumerType, origin, redirectURI, requireMFA, sessionRing)
                 .pipe(finalize(() => {
                     this.loading = false;
                     this._cd.markForCheck();

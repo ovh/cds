@@ -9,6 +9,7 @@ import (
 	"github.com/go-gorp/gorp"
 	"github.com/rockbears/log"
 
+	"github.com/ovh/cds/engine/api/authentication"
 	"github.com/ovh/cds/engine/api/database/gorpmapping"
 	"github.com/ovh/cds/engine/api/group"
 	"github.com/ovh/cds/engine/gorpmapper"
@@ -55,12 +56,38 @@ func isAdmin(ctx context.Context) bool {
 	if c == nil {
 		return false
 	}
-	m := getAuthDriverManifest(ctx)
-	if m == nil {
+	return c.Admin()
+}
+
+// setSessionRing sets the ring the consumer acts with in given session from given browser, and returns if the
+// browser holds an open MFA window for the session, see specs/session-ring.md.
+func (api *API) setSessionRing(ctx context.Context, c *sdk.AuthUserConsumer, s *sdk.AuthSession, b sdk.SessionBrowser) bool {
+	// A builtin consumer keeps its user's ring, it has no ring to raise and no MFA window
+	if c.Type == sdk.ConsumerBuiltin {
 		return false
 	}
-	var dontNeedMFA = !m.SupportMFA
-	return c.Admin() && (dontNeedMFA || isMFA(ctx))
+
+	// A signin session acts with the ring chosen in this browser, USER if none, never above the user's ring
+	ring := sdk.LowestUserRing(c.AuthConsumerUser.AuthentifiedUser.Ring, b.Ring)
+
+	// Acting as admin also needs the admin window this browser opened, else the session falls back to USER
+	if ring == sdk.UserRingAdmin {
+		admin, err := authentication.CheckGrant(api.Cache, authentication.GrantAdmin, b.AdminGrant, s.ID)
+		if err != nil {
+			log.Error(ctx, "unable to check admin window of session %s: %v", s.ID, err)
+		}
+		if !admin {
+			ring = sdk.UserRingUser
+		}
+	}
+	c.AuthConsumerUser.SessionRing = ring
+
+	// The MFA window is only opened by a signin that validated MFA, on a driver that supports it
+	mfa, err := authentication.CheckGrant(api.Cache, authentication.GrantMFA, b.MFAGrant, s.ID)
+	if err != nil {
+		log.Error(ctx, "unable to check MFA window of session %s: %v", s.ID, err)
+	}
+	return mfa
 }
 
 func isService(ctx context.Context) bool {
@@ -121,12 +148,10 @@ func isHooks(ctx context.Context) bool {
 	return c.AuthConsumerUser.Service != nil && c.AuthConsumerUser.Service.Type == sdk.TypeHooks
 }
 
+// isMFA returns if the browser of the request holds an open MFA window for its session.
 func isMFA(ctx context.Context) bool {
-	s := getAuthSession(ctx)
-	if s == nil {
-		return false
-	}
-	return s.MFA
+	mfa, _ := ctx.Value(contextSessionMFA).(bool)
+	return mfa
 }
 
 func trackSudo(ctx context.Context, w http.ResponseWriter) {

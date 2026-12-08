@@ -11,6 +11,7 @@ import (
 	"github.com/ovh/cds/engine/cdn/item"
 	"github.com/ovh/cds/engine/service"
 	"github.com/ovh/cds/sdk"
+	"github.com/ovh/cds/sdk/cdsclient"
 	cdslog "github.com/ovh/cds/sdk/log"
 	"github.com/ovh/cds/sdk/telemetry"
 	"github.com/rockbears/log"
@@ -61,6 +62,7 @@ func (s *Service) itemAccessMiddleware(ctx context.Context, w http.ResponseWrite
 		return ctx, sdk.NewErrorWithStack(err, sdk.ErrNotFound)
 	}
 
+	ctx = cdsclient.WithSessionBrowser(ctx, sdk.SessionBrowserFromCookies(req))
 	return ctx, s.itemAccessCheck(ctx, req, *item)
 }
 
@@ -75,16 +77,16 @@ func (s *Service) sessionID(ctx context.Context) string {
 	return ""
 }
 
-// sudoSession returns an error unless the session of the request belongs to an admin, and tracks the given admin
-// action as sudo in the logs.
+// sudoSession returns an error unless the session of the request acts as admin in the browser it comes from, and
+// tracks the given admin action as sudo in the logs.
 func (s *Service) sudoSession(ctx context.Context, r *http.Request, action string) error {
 	sessionID := s.sessionID(ctx)
-	data, err := s.Client.AuthSessionGet(ctx, sessionID)
+	data, err := s.Client.AuthSessionGet(cdsclient.WithSessionBrowser(ctx, sdk.SessionBrowserFromCookies(r)), sessionID)
 	if err != nil {
 		return err
 	}
 	u := data.Consumer.AuthConsumerUser.AuthentifiedUser
-	if u == nil || u.Ring != sdk.UserRingAdmin {
+	if u == nil || data.Ring != sdk.UserRingAdmin {
 		return sdk.WithStack(sdk.ErrUnauthorized)
 	}
 
@@ -109,8 +111,12 @@ func (s *Service) itemAccessCheck(ctx context.Context, req *http.Request, item s
 		return sdk.WithStack(sdk.ErrUnauthorized)
 	}
 
-	keyPermissionForSession := cache.Key(keyPermission, string(item.Type), item.APIRefHash, sessionID)
-	if sessionID != "" {
+	// The ring the browser chose changes what the session can access. An admin window can close at any time: an
+	// access checked as admin is not kept.
+	ring := cdsclient.SessionBrowserFromContext(ctx).Ring
+	keepPermission := ring != sdk.UserRingAdmin
+	keyPermissionForSession := cache.Key(keyPermission, string(item.Type), item.APIRefHash, sessionID, ring)
+	if sessionID != "" && keepPermission {
 		exists, err := s.Cache.Exist(keyPermissionForSession)
 		if err != nil {
 			return sdk.NewErrorWithStack(sdk.WrapError(err, "unable to check if permission %s exists", keyPermissionForSession), sdk.ErrUnauthorized)
@@ -193,6 +199,9 @@ func (s *Service) itemAccessCheck(ctx context.Context, req *http.Request, item s
 		return sdk.WithStack(sdk.ErrNotFound)
 	}
 
+	if !keepPermission {
+		return nil
+	}
 	if err := s.Cache.SetWithTTL(keyPermissionForSession, true, 3600); err != nil {
 		return sdk.NewErrorWithStack(sdk.WrapError(err, "unable to store permission %s", keyPermissionForSession), sdk.ErrUnauthorized)
 	}
