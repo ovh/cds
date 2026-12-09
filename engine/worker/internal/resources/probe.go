@@ -21,6 +21,8 @@ type reading struct {
 	memCurrent int64
 	memLimit   int64
 	oomKills   int64
+	// limitOOMs counts the cgroups of a VM reaching their own memory limit, see job-resource-report.md §1.3.
+	limitOOMs int64
 	// Total "some" stall times from PSI, in seconds.
 	cpuStall float64
 	memStall float64
@@ -150,9 +152,30 @@ func (p *probe) readVM() reading {
 	}
 	r.memLimit = memTotal
 	r.oomKills = parseKeyValues(readFile(p.path("/proc/vmstat")))["oom_kill"]
+	// Read after the kills: a cgroup counts its OOM before the kill it leads to.
+	r.limitOOMs = p.cgroupLimitOOMs()
 	r.cpuStall = parsePressureSome(readFile(p.path("/proc/pressure/cpu")))
 	r.memStall = parsePressureSome(readFile(p.path("/proc/pressure/memory")))
 	return r
+}
+
+// memory.events are hierarchical: the top-level cgroups hold the OOMs of the whole machine. Never raised for an OOM
+// of the machine itself, which has no memory.events at the root.
+func (p *probe) cgroupLimitOOMs() int64 {
+	if !p.cgroupV2 {
+		return 0
+	}
+	entries, err := os.ReadDir(p.path("/sys/fs/cgroup"))
+	if err != nil {
+		return 0
+	}
+	var n int64
+	for _, e := range entries {
+		if e.IsDir() {
+			n += parseKeyValues(readFile(p.path("/sys/fs/cgroup", e.Name(), "memory.events")))["oom"]
+		}
+	}
+	return n
 }
 
 func (p *probe) readContainer() reading {

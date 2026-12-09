@@ -183,6 +183,49 @@ func FinalizeJobResourceReports(ctx context.Context, db *gorp.DbMap, grace time.
 	return firsts, len(rows), sdk.WithStack(tx.Commit())
 }
 
+// RecomputeJobResourceReports computes again the derived values of the finalized reports after the given run job,
+// of a project or of all; it returns the last report read, empty once all were, and how many verdicts changed.
+// A report being updated meanwhile is skipped: it is finalized again with the current rules.
+func RecomputeJobResourceReports(ctx context.Context, db *gorp.DbMap, projectKey, after string, limit int, thresholds sdk.V2JobResourceThresholds) (string, int, error) {
+	tx, err := db.Begin()
+	if err != nil {
+		return "", 0, sdk.WithStack(err)
+	}
+	defer tx.Rollback() // nolint
+
+	var rows []dbJobResourceReport
+	if _, err := tx.Select(&rows, `
+		SELECT * FROM v2_job_resource_report
+		WHERE finalized AND ($1 = '' OR project_key = $1) AND run_job_id > $2
+		ORDER BY run_job_id
+		LIMIT $3
+		FOR UPDATE SKIP LOCKED`, projectKey, after, limit); err != nil {
+		return "", 0, sdk.WithStack(err)
+	}
+
+	var changed int
+	for _, row := range rows {
+		r := row.V2JobResourceReport
+		previous := r.Verdict
+		r.ComputeDerived(r.Started, r.Ended, thresholds)
+		if err := gorpmapping.UpdateColumns(tx, &dbJobResourceReport{V2JobResourceReport: r}, func(cm *gorp.ColumnMap) bool {
+			return jobResourceDerivedColumns[cm.ColumnName]
+		}); err != nil {
+			return "", 0, err
+		}
+		if r.Verdict != previous {
+			changed++
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return "", 0, sdk.WithStack(err)
+	}
+	if len(rows) < limit {
+		return "", changed, nil
+	}
+	return rows[len(rows)-1].RunJobID, changed, nil
+}
+
 // jobResourceDerivedColumns are the part of a report the API writes, see job-resource-report.md §1.2.
 var jobResourceDerivedColumns = map[string]bool{
 	"started":                  true,
@@ -207,7 +250,7 @@ type JobResourceAggregateFilters struct {
 	Since    time.Time
 	Until    time.Time
 	Limit    int
-	// All also keeps the pairs with no oversized, undersized or oom run.
+	// All also keeps the pairs whose last run fits or was not measured.
 	All bool
 }
 
@@ -280,7 +323,8 @@ func aggregateProjectJobResources(ctx context.Context, db gorp.SqlExecutor, f Jo
 			COUNT(*) FILTER (WHERE verdict = 'undersized') AS verdict_undersized,
 			COUNT(*) FILTER (WHERE verdict = 'oversized') AS verdict_oversized,
 			COUNT(*) FILTER (WHERE verdict = 'fits') AS verdict_fits,
-			COUNT(*) FILTER (WHERE verdict = 'unknown') AS verdict_unknown
+			COUNT(*) FILTER (WHERE verdict = 'unknown') AS verdict_unknown,
+			(array_agg(verdict ORDER BY ended DESC))[1] AS verdict
 		FROM v2_job_resource_report r
 		WHERE finalized
 			AND ended >= :since AND ended < :until
@@ -365,6 +409,44 @@ func RankJobResources(ctx context.Context, db gorp.SqlExecutor, since, until tim
 	return res, pairs, nil
 }
 
+// RankProjectJobResources returns the projects reserving the most CPU, or memory, over the period, as aggregates
+// with no workflow, job nor flavor.
+func RankProjectJobResources(ctx context.Context, db gorp.SqlExecutor, since, until time.Time, limit int, byMemory bool) ([]sdk.V2JobResourceAggregate, error) {
+	var rows []dbJobResourceAggregate
+	if _, err := db.Select(&rows, `
+		SELECT project_key,
+			COUNT(*) AS runs,
+			SUM(core_seconds_allocated) AS core_seconds_allocated,
+			SUM(core_seconds_used) AS core_seconds_used,
+			COALESCE(SUM(core_seconds_used) FILTER (WHERE core_seconds_allocated > 0), 0) AS core_seconds_used_reserved,
+			COALESCE(SUM(GREATEST(core_seconds_allocated - core_seconds_used, 0))
+				FILTER (WHERE (usage->>'cpu_max')::DOUBLE PRECISION > 0), 0) AS core_seconds_unused,
+			SUM(memory_seconds_allocated) AS memory_seconds_allocated,
+			SUM(memory_seconds_unused) AS memory_seconds_unused,
+			COALESCE(SUM(EXTRACT(EPOCH FROM ended - started)) FILTER (WHERE ended > started), 0) AS building_seconds,
+			SUM(oom_kills) AS oom_kills
+		FROM v2_job_resource_report r
+		WHERE finalized
+			AND ended >= :since AND ended < :until
+			AND NOT EXISTS (SELECT 1 FROM v2_workflow_run wr WHERE wr.id = r.workflow_run_id AND wr.to_delete IS TRUE)
+		GROUP BY project_key
+		ORDER BY CASE WHEN :by_memory THEN SUM(memory_seconds_allocated) ELSE SUM(core_seconds_allocated) END DESC, project_key
+		LIMIT :limit`,
+		map[string]interface{}{
+			"since":     since,
+			"until":     until,
+			"by_memory": byMemory,
+			"limit":     limit,
+		}); err != nil {
+		return nil, sdk.WithStack(err)
+	}
+	res := make([]sdk.V2JobResourceAggregate, 0, len(rows))
+	for _, row := range rows {
+		res = append(res, row.aggregate())
+	}
+	return res, nil
+}
+
 // SumJobResourceReports gives the totals of every project over the period.
 func SumJobResourceReports(ctx context.Context, db gorp.SqlExecutor, since, until time.Time) (sdk.V2JobResourceSummary, error) {
 	res := sdk.V2JobResourceSummary{Verdicts: map[string]int64{}}
@@ -417,9 +499,18 @@ func ReportJobResources(ctx context.Context, db gorp.SqlExecutor, f JobResourceA
 		Summary: sdk.V2JobResourceSummary{Verdicts: map[string]int64{}},
 		Jobs:    []sdk.V2JobResourceAggregate{},
 	}
+	workflows, flavors := map[string]bool{}, map[string]bool{}
 	for _, p := range pairs {
 		res.Summary.Add(p)
-		if !f.All && p.Verdicts[string(sdk.V2JobResourceVerdictOversized)]+p.Verdicts[string(sdk.V2JobResourceVerdictUndersized)]+p.Verdicts[string(sdk.V2JobResourceVerdictOOM)] == 0 {
+		if w := p.VCSServer + "/" + p.Repository + "/" + p.WorkflowName; !workflows[w] {
+			workflows[w] = true
+			res.Workflows = append(res.Workflows, w)
+		}
+		if p.Flavor != "" && !flavors[p.Flavor] {
+			flavors[p.Flavor] = true
+			res.Flavors = append(res.Flavors, p.Flavor)
+		}
+		if !f.All && (p.Verdict == sdk.V2JobResourceVerdictFits || p.Verdict == sdk.V2JobResourceVerdictUnknown) {
 			res.Hidden++
 			continue
 		}

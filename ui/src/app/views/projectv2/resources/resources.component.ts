@@ -16,6 +16,7 @@ import { AutoUnsubscribe } from 'app/shared/decorator/autoUnsubscribe';
 import { ErrorUtils } from 'app/shared/error.utils';
 import { ResourceSortKey, ResourceTotals } from 'app/shared/resource-viz/resource-totals';
 import { WasteBarRow, WasteBarsComponent } from 'app/shared/resource-viz/waste-bars.component';
+import { AuthenticationState } from 'app/store/authentication.state';
 import { ProjectV2State } from 'app/store/project-v2.state';
 import { NzMessageService } from 'ng-zorro-antd/message';
 import { NzTableSortOrder } from 'ng-zorro-antd/table';
@@ -26,7 +27,8 @@ export type ResourceView = 'size' | 'hours';
 export class ResourceFlavorRow {
     flavor: string;
     totals: ResourceTotals;
-    verdictShares: Array<{ verdict: string, share: string }>;
+    /** Of the last run. */
+    verdict: string;
 }
 
 export class ResourceJobGroup {
@@ -77,6 +79,9 @@ export class ProjectV2ResourcesComponent implements OnInit, OnDestroy {
     loading = false;
     forbidden = false;
     aggregates: Array<JobResourceAggregate> = [];
+    /** Every workflow path and flavor of the period, listed or not. */
+    periodWorkflows: Array<string> = [];
+    periodFlavors: Array<string> = [];
     groups: Array<ResourceWorkflowGroup> = [];
     /** Valued by workflow path, see JobResourceFormat.workflowPath. */
     workflowOptions: Array<{ value: string, label: string }> = [];
@@ -115,7 +120,7 @@ export class ProjectV2ResourcesComponent implements OnInit, OnDestroy {
     get listTexts(): { listed: string, row: string, order: string } {
         return {
             listed: this.showAll ? 'Every job of the period, whatever the verdicts of its runs' :
-                'The jobs with at least one run oversized, undersized or out of memory',
+                'The jobs whose last run was out of memory, undersized or oversized',
             row: `Every run of a job on a flavor over the last ${this.periodLabel}, added up: not its last run`,
             order: `Grouped by workflow${this.sortKey === 'wasted' ? ', the most reserved CPU left unused first' : ''}`
         };
@@ -140,6 +145,9 @@ export class ProjectV2ResourcesComponent implements OnInit, OnDestroy {
     private _messageService = inject(NzMessageService);
     private _router = inject(Router);
     private _store = inject(Store);
+
+    readonly isAdmin = !!this._store.selectSnapshot(AuthenticationState.summary)?.isAdmin();
+    recomputing = false;
 
     constructor() {
         this.project = this._store.selectSnapshot(ProjectV2State.current);
@@ -203,6 +211,8 @@ export class ProjectV2ResourcesComponent implements OnInit, OnDestroy {
         }
         this.shownScope = scope;
         this.aggregates = report?.jobs ?? [];
+        this.periodWorkflows = report?.workflows ?? [];
+        this.periodFlavors = report?.flavors ?? [];
         this.summary = ResourceTotals.fromSummary(report?.summary);
         this.hidden = report?.hidden ?? 0;
         this.truncated = report?.truncated ?? 0;
@@ -213,6 +223,19 @@ export class ProjectV2ResourcesComponent implements OnInit, OnDestroy {
 
     refresh(): void {
         this.load();
+    }
+
+    async recomputeVerdicts() {
+        this.recomputing = true;
+        this._cd.markForCheck();
+        try {
+            await lastValueFrom(this._jobResourceService.recomputeVerdicts(this.project.key));
+            this._messageService.success('The verdicts of the project are being computed again: refresh in a few minutes', { nzDuration: 5000 });
+        } catch (e) {
+            this._messageService.error(`Unable to compute the verdicts again: ${ErrorUtils.print(e)}`, { nzDuration: 5000 });
+        }
+        this.recomputing = false;
+        this._cd.markForCheck();
     }
 
     changePeriod(period: string): void {
@@ -286,7 +309,7 @@ export class ProjectV2ResourcesComponent implements OnInit, OnDestroy {
 
     /** A filter in effect keeps its options, so that picking a workflow does not leave only that one. */
     private buildOptions(): void {
-        const scope = `${this.period}/${this.showAll}`;
+        const scope = this.period;
         const scopeChanged = this.optionsScope !== scope;
         this.optionsScope = scope;
         const options = (current: Array<string>, values: Array<string>, selected: string): Array<string> => {
@@ -294,9 +317,8 @@ export class ProjectV2ResourcesComponent implements OnInit, OnDestroy {
             return Array.from(new Set([...next, ...(selected ? [selected] : [])])).sort();
         };
         this.workflowOptions = JobResourceFormat.workflowOptions(options(this.workflowOptions.map(o => o.value),
-            this.aggregates.map(a => JobResourceFormat.workflowPath(a)), this.workflow));
-        // A job without a flavor cannot be filtered on by the API.
-        this.flavorOptions = options(this.flavorOptions, this.aggregates.map(a => a.flavor).filter(f => !!f), this.flavor);
+            this.periodWorkflows, this.workflow));
+        this.flavorOptions = options(this.flavorOptions, this.periodFlavors, this.flavor);
     }
 
     private build(): void {
@@ -342,7 +364,7 @@ export class ProjectV2ResourcesComponent implements OnInit, OnDestroy {
             job.flavors.push({
                 flavor: a.flavor,
                 totals,
-                verdictShares: JobResourceFormat.verdictShares(totals.verdicts)
+                verdict: a.verdict
             });
         });
 

@@ -68,6 +68,11 @@
                 <span class="alert"><span nz-icon nzType="warning" nzTheme="outline" aria-hidden="true"></span>
                   {{report.usage.oom_kills}} OOM kill{{report.usage.oom_kills > 1 ? 's' : ''}}</span>
               }
+              @if (report.usage.oom_kills_under_limit > 0) {
+                <span class="muted">· {{report.usage.oom_kills_under_limit}} OOM kill{{report.usage.oom_kills_under_limit > 1 ? 's' : ''}}
+                  under an inner limit
+                  <app-info-tip [text]="innerLimitHint" [dark]="true"></app-info-tip></span>
+              }
               @if (memoryAllocated) {
                 <nz-progress class="meter" aria-hidden="true" nzSize="small" [nzShowInfo]="false" nzStatus="normal"
                   [nzPercent]="format.boundedPercent(report.usage.memory_peak, memoryAllocated)"></nz-progress>

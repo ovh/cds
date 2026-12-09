@@ -84,6 +84,7 @@ func (a *aggregator) add(now time.Time, r reading) {
 	a.memPeak = max(a.memPeak, r.memCurrent)
 	a.lastAt = now
 	a.latest.oomKills = max(a.latest.oomKills, r.oomKills)
+	a.latest.limitOOMs = max(a.latest.limitOOMs, r.limitOOMs)
 	a.latest.cpuStall = max(a.latest.cpuStall, r.cpuStall)
 	a.latest.memStall = max(a.latest.memStall, r.memStall)
 	if r.memCurrent > 0 {
@@ -129,14 +130,18 @@ func (a *aggregator) cores(from, to reading, elapsed time.Duration) (float64, bo
 
 func (a *aggregator) usage() sdk.V2JobResourceUsage {
 	elapsed := a.lastAt.Sub(a.startAt)
+	kills := max(0, a.latest.oomKills-a.first.oomKills)
+	// A kill no cgroup OOM explains is the machine running out of memory.
+	underLimit := min(kills, max(0, a.latest.limitOOMs-a.first.limitOOMs))
 	u := sdk.V2JobResourceUsage{
-		CPUP95:        min(a.hist.percentile(0.95), a.cpuMax),
-		CPUMax:        a.cpuMax,
-		CPUCurrent:    a.cpuCurrent,
-		MemoryPeak:    a.memPeak,
-		MemoryCurrent: a.latest.memCurrent,
-		MemoryLimit:   a.latest.memLimit,
-		OOMKills:      max(0, a.latest.oomKills-a.first.oomKills),
+		CPUP95:             min(a.hist.percentile(0.95), a.cpuMax),
+		CPUMax:             a.cpuMax,
+		CPUCurrent:         a.cpuCurrent,
+		MemoryPeak:         a.memPeak,
+		MemoryCurrent:      a.latest.memCurrent,
+		MemoryLimit:        a.latest.memLimit,
+		OOMKills:           kills - underLimit,
+		OOMKillsUnderLimit: underLimit,
 	}
 	if avg, ok := a.cores(a.cpuFirst, a.cpuPrev, a.cpuPrevAt.Sub(a.cpuFirstAt)); ok {
 		u.CPUAvg = avg

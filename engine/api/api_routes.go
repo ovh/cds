@@ -601,6 +601,7 @@ func (api *API) InitRouter() {
 	r.Handle("/v2/queue", Scope(sdk.AuthConsumerScopeRunExecution), r.GETv2(api.getJobsQueuedHandler))
 	r.Handle("/v2/capacity", Scope(sdk.AuthConsumerScopeRunExecution), r.GETv2(api.getCapacityHandler))
 	r.Handle("/v2/resources", Scope(sdk.AuthConsumerScopeAdmin), r.GETv2(api.getJobResourcesRankingHandler))
+	r.Handle("/v2/resources/recompute", Scope(sdk.AuthConsumerScopeAdmin), r.POSTv2(api.postRecomputeJobResourcesHandler))
 
 	r.Handle("/v2/worker", Scope(sdk.AuthConsumerScopeHatchery), r.GETv2(api.getWorkersV2Handler))
 	r.Handle("/v2/worker/{workerName}", ScopeNone(), r.GETv2(api.getWorkerV2Handler))

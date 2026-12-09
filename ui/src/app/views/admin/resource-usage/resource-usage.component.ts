@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, ChangeDetectorRef, Component, inject, OnDestroy, OnInit } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
+import { Store } from '@ngxs/store';
 import { JobResourceAggregate, JobResourceFormat, JobResourcePeriods, JobResourceProjectReport, JobResourceWaste } from 'app/model/job-resource.model';
 import { JobResourceService } from 'app/service/job-resource/job-resource.service';
 import { PathItem } from 'app/shared/breadcrumb/breadcrumb.component';
@@ -8,6 +9,8 @@ import { AutoUnsubscribe } from 'app/shared/decorator/autoUnsubscribe';
 import { ErrorUtils } from 'app/shared/error.utils';
 import { ResourceTotals } from 'app/shared/resource-viz/resource-totals';
 import { WasteBarsComponent, WasteBarTexts } from 'app/shared/resource-viz/waste-bars.component';
+import { AuthenticationState } from 'app/store/authentication.state';
+import { NzMessageService } from 'ng-zorro-antd/message';
 import { lastValueFrom, Subscription } from 'rxjs';
 
 export class ResourceUsageRow {
@@ -19,6 +22,20 @@ export class ResourceUsageRow {
     wasted: number;
     /** Share of the largest waste of the ranking, in percent. */
     width: number;
+    queryParams: { [key: string]: any };
+    projectQueryParams: { [key: string]: any };
+}
+
+/** Core-seconds or byte-seconds, as the resource picked; widths against the largest reservation. */
+export class ResourceUsageProjectRow {
+    key: string;
+    rank: number;
+    runs: number;
+    reserved: number;
+    used: number;
+    usedWidth: number;
+    unusedWidth: number;
+    usedShare: string;
     queryParams: { [key: string]: any };
 }
 
@@ -37,6 +54,7 @@ export class ResourceUsageComponent implements OnInit, OnDestroy {
     readonly periods = JobResourcePeriods;
     readonly periodOptions = JobResourcePeriods.map(p => ({ label: p.label, value: p.key }));
     readonly wasteOptions = [{ label: 'CPU', value: 'cpu' }, { label: 'Memory', value: 'memory' }];
+    readonly format = JobResourceFormat;
     readonly pageSize = 25;
     readonly limit = 100;
 
@@ -47,6 +65,7 @@ export class ResourceUsageComponent implements OnInit, OnDestroy {
     loaded = false;
     error: string = null;
     rows: Array<ResourceUsageRow> = [];
+    projectRows: Array<ResourceUsageProjectRow> = [];
     /** Every job of the period, ranked or not. */
     summary = new ResourceTotals();
     /** Job and flavor pairs of the period beyond the limit of the ranking. */
@@ -62,7 +81,12 @@ export class ResourceUsageComponent implements OnInit, OnDestroy {
     private _activatedRoute = inject(ActivatedRoute);
     private _cd = inject(ChangeDetectorRef);
     private _jobResourceService = inject(JobResourceService);
+    private _messageService = inject(NzMessageService);
     private _router = inject(Router);
+    private _store = inject(Store);
+
+    readonly isAdmin = !!this._store.selectSnapshot(AuthenticationState.summary)?.isAdmin();
+    recomputing = false;
 
     get texts(): WasteBarTexts {
         return WasteBarsComponent.TEXTS[this.rowsWaste];
@@ -78,8 +102,13 @@ export class ResourceUsageComponent implements OnInit, OnDestroy {
             listed: `Every finished job of every project over the last ${this.periodLabel}, whatever its verdict, `
                 + (this.rowsWaste === 'memory' ? 'the most reserved memory never reached first' : 'the most reserved CPU left unused first'),
             row: 'Every run of a job on a flavor, added up: not its last run',
-            link: 'A workflow leads to the Resources page of its project, with all its jobs'
+            link: 'A project leads to its Resources page; a workflow, to that page narrowed to it, with all its jobs'
         };
+    }
+
+    get projectsTip(): string {
+        return `The projects whose finished jobs reserved the most ${this.rowsWaste === 'memory' ? 'memory' : 'CPU'} over the last ${this.periodLabel}, `
+            + 'split into what they used and what they never did. A project leads to its Resources page.';
     }
 
     get rankingTip(): string {
@@ -88,6 +117,19 @@ export class ResourceUsageComponent implements OnInit, OnDestroy {
     }
 
     ngOnDestroy(): void { } // Should be set to use @AutoUnsubscribe with AOT
+
+    async recomputeVerdicts() {
+        this.recomputing = true;
+        this._cd.markForCheck();
+        try {
+            await lastValueFrom(this._jobResourceService.recomputeVerdicts());
+            this._messageService.success('The verdicts of every project are being computed again: refresh in a few minutes', { nzDuration: 5000 });
+        } catch (e) {
+            this._messageService.error(`Unable to compute the verdicts again: ${ErrorUtils.print(e)}`, { nzDuration: 5000 });
+        }
+        this.recomputing = false;
+        this._cd.markForCheck();
+    }
 
     ngOnInit(): void {
         this.queryParamsSubscription = this._activatedRoute.queryParams.subscribe(values => {
@@ -120,7 +162,7 @@ export class ResourceUsageComponent implements OnInit, OnDestroy {
             report = await lastValueFrom(this._jobResourceService.getRanking(since, until, this.limit, waste));
         } catch (e) {
             error = e instanceof HttpErrorResponse && e.status === 403 ?
-                'The ranking across projects is only shown to administrators and hatchery managers.' :
+                'The ranking across projects is only shown to administrators, maintainers and hatchery managers.' :
                 `Unable to get the ranking across projects: ${ErrorUtils.print(e)}`;
         }
         // A response to a period or a waste changed since is dropped.
@@ -128,6 +170,7 @@ export class ResourceUsageComponent implements OnInit, OnDestroy {
             return;
         }
         this.rows = ResourceUsageComponent.rows(report?.jobs ?? [], period, waste);
+        this.projectRows = ResourceUsageComponent.projectRows(report?.projects ?? [], period, waste);
         this.summary = ResourceTotals.fromSummary(report?.summary);
         this.truncated = report?.truncated ?? 0;
         this.rowsWaste = waste;
@@ -155,12 +198,38 @@ export class ResourceUsageComponent implements OnInit, OnDestroy {
                     all: 'true',
                     period: period === ResourceUsageComponent.DEFAULT_PERIOD ? null : period,
                     waste: waste === 'memory' ? 'memory' : null
+                },
+                projectQueryParams: {
+                    period: period === ResourceUsageComponent.DEFAULT_PERIOD ? null : period,
+                    waste: waste === 'memory' ? 'memory' : null
                 }
             };
         });
         const max = rows.reduce((m, r) => Math.max(m, r.wasted), 0);
         rows.forEach(r => r.width = JobResourceFormat.boundedPercent(r.wasted, max));
         return rows;
+    }
+
+    static projectRows(projects: Array<JobResourceAggregate>, period: string, waste: JobResourceWaste): Array<ResourceUsageProjectRow> {
+        const max = projects.reduce((m, p) => Math.max(m, (waste === 'memory' ? p.memory_seconds_allocated : p.core_seconds_allocated) ?? 0), 0);
+        return projects.map((p, i) => {
+            const reserved = (waste === 'memory' ? p.memory_seconds_allocated : p.core_seconds_allocated) ?? 0;
+            const used = Math.max(0, reserved - ((waste === 'memory' ? p.memory_seconds_unused : p.core_seconds_unused) ?? 0));
+            return {
+                key: p.project_key,
+                rank: i + 1,
+                runs: p.runs,
+                reserved,
+                used,
+                usedWidth: JobResourceFormat.boundedPercent(used, max),
+                unusedWidth: JobResourceFormat.boundedPercent(reserved - used, max),
+                usedShare: JobResourceFormat.percent(reserved > 0 ? used / reserved : null),
+                queryParams: {
+                    period: period === ResourceUsageComponent.DEFAULT_PERIOD ? null : period,
+                    waste: waste === 'memory' ? 'memory' : null
+                }
+            };
+        });
     }
 
     private navigate(queryParams: { [key: string]: any }): void {

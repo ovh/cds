@@ -14,7 +14,8 @@ export class WasteBarRow {
     runs: number;
     allocated: number;
     used: number;
-    verdicts: { [verdict: string]: number };
+    /** Of the last run. */
+    verdict: string;
     link?: Array<any>;
     queryParams?: { [key: string]: any };
     linkTitle?: string;
@@ -30,7 +31,7 @@ export class WasteBarRow {
             runs: a.runs,
             allocated: kind === 'memory' ? memoryAllocated : coreAllocated,
             used: kind === 'memory' ? Math.max(0, memoryAllocated - (a.memory_seconds_unused ?? 0)) : Math.max(0, coreAllocated - (a.core_seconds_unused ?? 0)),
-            verdicts: a.verdicts
+            verdict: a.verdict
         };
     }
 }
@@ -41,7 +42,6 @@ export class WasteBar {
     usedWidth: number;
     unusedWidth: number;
     usedShare: string;
-    dominant: { verdict: string, share: string };
     description: string;
 }
 
@@ -151,15 +151,13 @@ export class WasteBarsComponent {
         this.bars = shown.map(row => {
             const wasted = Math.max(0, row.allocated - row.used);
             const usedShare = JobResourceFormat.percent(row.allocated > 0 ? row.used / row.allocated : null);
-            const dominant = JobResourceFormat.dominantVerdict(row.verdicts);
-            const verdict = dominant ? `, mostly ${JobResourceFormat.verdict(dominant.verdict).label.toLowerCase()} (${dominant.share} of the runs)` : '';
+            const verdict = row.verdict ? `, last run ${JobResourceFormat.verdict(row.verdict).label.toLowerCase()}` : '';
             return {
                 row,
                 wasted,
                 usedWidth: max > 0 ? (Math.min(row.used, row.allocated) / max) * 100 : 0,
                 unusedWidth: max > 0 ? (wasted / max) * 100 : 0,
                 usedShare,
-                dominant,
                 description: `${row.title}, ${row.context}, ${JobResourceFormat.flavor(row.flavor)}: ${t.figure(wasted)} ${t.hours} reserved and ${t.wasted}; `
                     + `${t.figure(row.used)} ${t.usedVerb} of ${t.figure(row.allocated)} reserved (${usedShare}), over ${JobResourceFormat.runs(row.runs)}${verdict}`
             };

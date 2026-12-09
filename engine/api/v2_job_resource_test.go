@@ -290,6 +290,30 @@ func TestJobResourceReport(t *testing.T) {
 	_, _, err = workflow_v2.FinalizeJobResourceReports(ctx, db.DbMap, jobResourceFinalizeGrace, 100, api.jobResourceThresholds())
 	require.NoError(t, err)
 
+	t.Run("verdicts computed again", func(t *testing.T) {
+		uri := api.Router.GetRouteV2("POST", api.postRecomputeJobResourcesHandler, nil)
+		require.NotEmpty(t, uri)
+		w := httptest.NewRecorder()
+		api.Router.Mux.ServeHTTP(w, assets.NewAuthentifiedRequest(t, reader, readerPwd, "POST", uri, nil))
+		require.Equal(t, 403, w.Code)
+
+		// A verdict given by former rules.
+		_, err := db.Exec("UPDATE v2_job_resource_report SET verdict = 'undersized' WHERE run_job_id = $1", lint.ID)
+		require.NoError(t, err)
+		after, total := "00000000-0000-0000-0000-000000000000", 0
+		for after != "" {
+			var changed int
+			after, changed, err = workflow_v2.RecomputeJobResourceReports(ctx, db.DbMap, proj.Key, after, 2, api.jobResourceThresholds())
+			require.NoError(t, err)
+			total += changed
+		}
+		require.Equal(t, 1, total)
+		report, err := workflow_v2.LoadJobResourceReport(ctx, db, lint.ID)
+		require.NoError(t, err)
+		require.Equal(t, sdk.V2JobResourceVerdictFits, report.Verdict)
+		require.True(t, report.Finalized)
+	})
+
 	t.Run("aggregations per project", func(t *testing.T) {
 		var res sdk.V2JobResourceProjectReport
 		require.Equal(t, 200, get(reader, readerPwd, api.getProjectJobResourcesHandler, map[string]string{"projectKey": proj.Key}, "", &res))
@@ -298,6 +322,8 @@ func TestJobResourceReport(t *testing.T) {
 		require.Greater(t, res.Summary.MemorySecondsUnused, res.Jobs[0].MemorySecondsUnused-1, "the summary covers the hidden job too")
 		require.Greater(t, res.Jobs[0].MemorySecondsUnused, 0.0)
 		require.Equal(t, map[string]int64{"oom": 1, "fits": 2}, res.Summary.Verdicts)
+		require.Equal(t, []string{vcsServer.Name + "/" + repo.Name + "/" + wr.WorkflowName}, res.Workflows, "every workflow of the period, listed or not")
+		require.Equal(t, []string{"medium"}, res.Flavors)
 		require.Equal(t, int64(2), res.Hidden)
 		// The third job's CPU is used but not reserved.
 		require.Greater(t, res.Summary.CoreSecondsUsed, res.Summary.CoreSecondsUsedReserved)
@@ -308,6 +334,7 @@ func TestJobResourceReport(t *testing.T) {
 		require.Equal(t, int64(1), res.Jobs[0].Runs)
 		require.Equal(t, int64(1), res.Jobs[0].OOMKills)
 		require.Equal(t, map[string]int64{"oom": 1}, res.Jobs[0].Verdicts)
+		require.Equal(t, sdk.V2JobResourceVerdict("oom"), res.Jobs[0].Verdict)
 		// 8 vCPU reserved, 1 used on average.
 		require.InDelta(t, 7*res.Jobs[0].BuildingSeconds, res.Jobs[0].CoreSecondsUnused, 1)
 		// The second job leaves 1 of its 4 vCPU unused, the third reserved none.
@@ -363,6 +390,8 @@ func TestJobResourceReport(t *testing.T) {
 
 	t.Run("rankings across projects are restricted", func(t *testing.T) {
 		require.Equal(t, 403, get(reader, readerPwd, api.getJobResourcesRankingHandler, nil, "", nil))
+		require.Equal(t, 200, get(maintainer, maintainerPwd, api.getJobResourcesRankingHandler, nil, "", nil))
+		require.Equal(t, 200, get(maintainer, maintainerPwd, api.getHatcheriesCapacityHandler, nil, "", nil))
 		var ranking sdk.V2JobResourceProjectReport
 		require.Equal(t, 200, get(admin, adminPwd, api.getJobResourcesRankingHandler, nil, "?limit=10", &ranking))
 		// Every job is ranked, well sized or not: the default size can waste too.
@@ -370,6 +399,10 @@ func TestJobResourceReport(t *testing.T) {
 		require.Zero(t, ranking.Truncated)
 		require.Equal(t, proj.Key, ranking.Jobs[0].ProjectKey)
 		require.Equal(t, "build", ranking.Jobs[0].JobID)
+		require.Len(t, ranking.Projects, 1, "the projects reserving the most")
+		require.Equal(t, proj.Key, ranking.Projects[0].ProjectKey)
+		require.Equal(t, int64(3), ranking.Projects[0].Runs)
+		require.Equal(t, ranking.Summary.CoreSecondsAllocated, ranking.Projects[0].CoreSecondsAllocated)
 		require.Equal(t, int64(3), ranking.Summary.Runs)
 		require.Equal(t, int64(1), ranking.Summary.OOMKills)
 		require.Equal(t, map[string]int64{"oom": 1, "fits": 2}, ranking.Summary.Verdicts)
@@ -461,4 +494,62 @@ func TestJobResourceReport(t *testing.T) {
 		require.Equal(t, 200, get(admin, adminPwd, api.getQueueOverviewHandler, nil, "", nil))
 		require.Equal(t, 200, get(admin, adminPwd, api.getCapacityHandler, nil, "", nil))
 	})
+}
+
+// The last run gives the verdict of a job: a fix shows at once.
+func TestJobResourceLastRunVerdict(t *testing.T) {
+	api, db, _ := newTestAPI(t)
+	ctx := context.TODO()
+
+	admin, _ := assets.InsertAdminUser(t, db)
+	proj := assets.InsertTestProject(t, db, api.Cache, sdk.RandomString(10), sdk.RandomString(10))
+	vcsServer := assets.InsertTestVCSProject(t, db, proj.ID, "github", "github")
+	repo := assets.InsertTestProjectRepository(t, db, proj.Key, vcsServer.ID, "myrepo")
+	wr := sdk.V2WorkflowRun{
+		Status:           sdk.V2WorkflowRunStatusBuilding,
+		ProjectKey:       proj.Key,
+		DeprecatedUserID: admin.ID,
+		WorkflowName:     sdk.RandomString(10),
+		RepositoryID:     repo.ID,
+		VCSServerID:      vcsServer.ID,
+	}
+	require.NoError(t, workflow_v2.InsertRun(ctx, db, &wr))
+
+	const gib = int64(1 << 30)
+	run := func(minutesAgo int, usage sdk.V2JobResourceUsage) {
+		started := time.Now().Add(-time.Duration(minutesAgo+10) * time.Minute)
+		ended := time.Now().Add(-time.Duration(minutesAgo) * time.Minute)
+		jobRun := sdk.V2WorkflowRunJob{
+			ProjectKey:    proj.Key,
+			WorkflowName:  wr.WorkflowName,
+			WorkflowRunID: wr.ID,
+			RunNumber:     int64(minutesAgo),
+			JobID:         "build",
+			Status:        sdk.V2WorkflowRunJobStatusSuccess,
+			Started:       &started,
+			Ended:         &ended,
+			Job:           sdk.V2Job{RunsOn: sdk.V2JobRunsOn{Model: "library/alpine", Flavor: "medium"}},
+			Initiator:     sdk.V2Initiator{UserID: admin.ID, User: admin.Initiator()},
+		}
+		require.NoError(t, workflow_v2.InsertRunJob(ctx, db, &jobRun))
+		require.NoError(t, workflow_v2.UpsertJobResourceHatchery(ctx, db, jobRun, sdk.V2JobResourceHatcheryReport{Allocation: &sdk.V2JobResourceAllocation{Flavor: "medium", VCPU: 4, Memory: 8 * gib}}))
+		require.NoError(t, workflow_v2.UpsertJobResourceUsage(ctx, db, jobRun, usage))
+	}
+	run(30, sdk.V2JobResourceUsage{CPUAvg: 3, CPUP95: 3.5, CPUMax: 3.8, MemoryPeak: 7 * gib, OOMKills: 1})
+	run(10, sdk.V2JobResourceUsage{CPUAvg: 3, CPUP95: 3.5, CPUMax: 3.8, MemoryPeak: 6 * gib})
+	_, _, err := workflow_v2.FinalizeJobResourceReports(ctx, db.DbMap, jobResourceFinalizeGrace, 100, api.jobResourceThresholds())
+	require.NoError(t, err)
+
+	f := workflow_v2.JobResourceAggregateFilters{ProjectKey: proj.Key, Since: time.Now().Add(-time.Hour), Until: time.Now(), Limit: 10}
+	res, err := workflow_v2.ReportJobResources(ctx, db, f)
+	require.NoError(t, err)
+	require.Empty(t, res.Jobs, "fixed by its last run")
+	require.Equal(t, int64(1), res.Hidden)
+
+	f.All = true
+	res, err = workflow_v2.ReportJobResources(ctx, db, f)
+	require.NoError(t, err)
+	require.Len(t, res.Jobs, 1)
+	require.Equal(t, sdk.V2JobResourceVerdict("fits"), res.Jobs[0].Verdict)
+	require.Equal(t, map[string]int64{"oom": 1, "fits": 1}, res.Jobs[0].Verdicts, "every run still counted")
 }

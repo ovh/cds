@@ -53,6 +53,23 @@ export class HatcheryCard {
     cpu: HatcheryUsage;
     memory: HatcheryUsage;
     verdicts: { [verdict: string]: number };
+    /** Running jobs out of memory or undersized so far, the reason to open the list. */
+    attention: number;
+}
+
+export class HatcheryRegion {
+    name: string;
+    cards: Array<HatcheryCard>;
+    declining: number;
+}
+
+export type RunningJobsFilterKey = 'project' | 'workflow' | 'flavor';
+
+/** As the live breakdown of the queue: picking a value narrows the list to it. */
+export class RunningJobsStatGroup {
+    key: RunningJobsFilterKey;
+    label: string;
+    rows: Array<{ value: string, label: string, title: string, count: number, width: string, active: boolean }>;
 }
 
 export type RunningJobSortKey = 'project' | 'workflow' | 'job' | 'flavor' | 'cpu' | 'memory' | 'verdict';
@@ -84,9 +101,14 @@ export class WorkerCapacityComponent implements OnInit, OnDestroy {
     loading = false;
     loaded = false;
     cards: Array<HatcheryCard> = [];
+    regions: Array<HatcheryRegion> = [];
     refreshSubscription: Subscription;
     /** An id rather than a card, so that the drawer survives the refreshes. */
     jobsHatcheryID: string = null;
+    /** The running jobs of the drawer, narrowed by the values picked in their breakdown. */
+    jobsRows: Array<JobResourceReport> = [];
+    jobsStats: Array<RunningJobsStatGroup> = [];
+    jobsFilters: { [key in RunningJobsFilterKey]?: string } = {};
 
     readonly jobsSortFns: { [key in RunningJobSortKey]: NzTableSortFn<JobResourceReport> } = {
         project: (a, b) => (a.project_key ?? '').localeCompare(b.project_key ?? ''),
@@ -122,9 +144,11 @@ export class WorkerCapacityComponent implements OnInit, OnDestroy {
         this._cd.markForCheck();
         try {
             const views = await lastValueFrom(this._jobResourceService.getHatcheriesCapacity()) ?? [];
+            // A stable order: what a hatchery declines changes with every heartbeat.
             this.cards = views.map(v => WorkerCapacityComponent.card(v))
-                .sort((a, b) => !!a.declining === !!b.declining ?
-                    a.view.hatchery_name.localeCompare(b.view.hatchery_name) : (a.declining ? -1 : 1));
+                .sort((a, b) => a.view.hatchery_name.localeCompare(b.view.hatchery_name, undefined, { numeric: true }));
+            this.regions = WorkerCapacityComponent.regions(this.cards);
+            this.buildJobs();
         } catch (e) {
             this._messageService.error(`Unable to get the capacity of the hatcheries: ${ErrorUtils.print(e)}`, { nzDuration: 2000 });
         }
@@ -140,12 +164,58 @@ export class WorkerCapacityComponent implements OnInit, OnDestroy {
     showJobs(card: HatcheryCard): void {
         this.jobsHatcheryID = card.view.hatchery_id;
         this.jobsPageIndex = 1;
+        this.jobsFilters = {};
+        this.buildJobs();
         this._cd.markForCheck();
     }
 
     closeJobs(): void {
         this.jobsHatcheryID = null;
         this._cd.markForCheck();
+    }
+
+    toggleJobsFilter(key: RunningJobsFilterKey, value: string): void {
+        this.jobsFilters = { ...this.jobsFilters, [key]: this.jobsFilters[key] === value ? undefined : value };
+        this.jobsPageIndex = 1;
+        this.buildJobs();
+        this._cd.markForCheck();
+    }
+
+    /** The counts cover every running job of the hatchery, whatever is picked, as the queue does. */
+    private buildJobs(): void {
+        const jobs = this.jobsCard?.view.jobs ?? [];
+        const groups: Array<{ key: RunningJobsFilterKey, label: string, value: (r: JobResourceReport) => string,
+            name: (r: JobResourceReport) => string }> = [
+            { key: 'project', label: 'Project', value: r => r.project_key, name: r => r.project_key },
+            { key: 'workflow', label: 'Workflow', value: r => `${r.project_key}/${r.vcs_server}/${r.repository}/${r.workflow_name}`,
+                name: r => r.workflow_name },
+            { key: 'flavor', label: 'Flavor', value: r => WorkerCapacityComponent.flavor(r), name: r => JobResourceFormat.flavor(WorkerCapacityComponent.flavor(r)) }
+        ];
+        this.jobsStats = groups.map(g => {
+            const counts = new Map<string, { label: string, count: number }>();
+            jobs.forEach(j => {
+                const v = g.value(j);
+                counts.set(v, { label: g.name(j), count: (counts.get(v)?.count ?? 0) + 1 });
+            });
+            const max = Array.from(counts.values()).reduce((m, c) => Math.max(m, c.count), 0);
+            return {
+                key: g.key,
+                label: g.label,
+                rows: Array.from(counts.entries())
+                    .sort((a, b) => b[1].count - a[1].count || a[1].label.localeCompare(b[1].label))
+                    .map(([value, c]) => ({
+                        value,
+                        label: c.label,
+                        title: this.jobsFilters[g.key] === value ? 'Show the running jobs of every ' + g.label.toLowerCase() + ' again' :
+                            `Show only the running jobs of the ${g.label.toLowerCase()} ${g.key === 'workflow' ? value : c.label}`,
+                        count: c.count,
+                        width: `${max > 0 ? (c.count / max) * 100 : 0}%`,
+                        active: this.jobsFilters[g.key] === value
+                    }))
+            };
+        });
+        // A job without a flavor has an empty value, which is a value to narrow on.
+        this.jobsRows = jobs.filter(j => groups.every(g => this.jobsFilters[g.key] === undefined || g.value(j) === this.jobsFilters[g.key]));
     }
 
     jobsSortOrder(key: RunningJobSortKey): NzTableSortOrder {
@@ -194,6 +264,24 @@ export class WorkerCapacityComponent implements OnInit, OnDestroy {
 
     trackCard(card: HatcheryCard): string {
         return card.view.hatchery_id;
+    }
+
+    /** A hatchery reporting no capacity tells no region: they come last. */
+    static regions(cards: Array<HatcheryCard>): Array<HatcheryRegion> {
+        const regions = new Map<string, HatcheryRegion>();
+        cards.forEach(c => {
+            const name = c.view.capacity?.region ?? '';
+            if (!regions.has(name)) {
+                regions.set(name, { name, cards: [], declining: 0 });
+            }
+            const r = regions.get(name);
+            r.cards.push(c);
+            if (c.declining) {
+                r.declining++;
+            }
+        });
+        return Array.from(regions.values())
+            .sort((a, b) => !a.name !== !b.name ? (a.name ? -1 : 1) : a.name.localeCompare(b.name, undefined, { numeric: true }));
     }
 
     static flavor(r: JobResourceReport): string {
@@ -245,16 +333,14 @@ export class WorkerCapacityComponent implements OnInit, OnDestroy {
         jobs.forEach(j => verdicts[j.verdict || 'unknown'] = (verdicts[j.verdict || 'unknown'] ?? 0) + 1);
 
         const byEngine = c?.grouped_by === HatcheryCapacityGroupedBy.Engine;
-        const groups = (c?.groups ?? []).map(g => WorkerCapacityComponent.groupRow(g, byEngine ? 'container' : 'VM'));
-        if (!byEngine) {
-            groups.sort((a, b) => b.total - a.total || a.row.name.localeCompare(b.row.name));
-        }
+        const groups = (c?.groups ?? []).map(g => WorkerCapacityComponent.groupRow(g, byEngine ? 'container' : 'VM'))
+            .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
 
         return {
             view,
             meters,
             groupsTitle: byEngine ? 'Per docker engine' : 'Per flavor',
-            groups: groups.map(g => g.row),
+            groups,
             declining: JobResourceFormat.limitsLabel(reached),
             cpu: cpuAllocated > 0 ? {
                 value: `${JobResourceFormat.cores(cpuUsed)} / ${JobResourceFormat.cores(cpuAllocated)}`,
@@ -266,11 +352,12 @@ export class WorkerCapacityComponent implements OnInit, OnDestroy {
                 percent: JobResourceFormat.boundedPercent(memoryUsed, memoryAllocated),
                 caption: `${JobResourceFormat.percent(memoryUsed / memoryAllocated)} of the memory allocated to them is used now`
             } : null,
-            verdicts
+            verdicts,
+            attention: (verdicts[JobResourceVerdict.OOM] ?? 0) + (verdicts[JobResourceVerdict.Undersized] ?? 0)
         };
     }
 
-    static groupRow(g: HatcheryCapacityGroup, unit: string): { row: HatcheryGroupRow, total: number } {
+    static groupRow(g: HatcheryCapacityGroup, unit: string): HatcheryGroupRow {
         const counts = g.counts ?? {};
         const kinds = JobResourceFormat.CAPACITY_KINDS.filter(k => counts[k.kind] > 0);
         const total = kinds.reduce((n, k) => n + counts[k.kind], 0);
@@ -281,16 +368,13 @@ export class WorkerCapacityComponent implements OnInit, OnDestroy {
             g.memory > 0 ? JobResourceFormat.bytes(g.memory) : null
         ].filter(v => !!v).join(' · ');
         return {
-            total,
-            row: {
-                name: g.name,
-                value: g.max > 0 ? `${total} / ${g.max} ${plural(g.max)}` : `${total} ${plural(total)}`,
-                status: !(g.max > 0) ? null : (total > g.max ? 'Over the limit' : (total === g.max ? 'Full' : null)),
-                over: g.max > 0 && total > g.max,
-                segments: g.max > 0 ? kinds.map(k => ({ kind: k.kind, percent: counts[k.kind] / scale * 100 })) : null,
-                parts: kinds.map(k => ({ kind: k.kind, label: `${counts[k.kind]} ${counts[k.kind] === 1 ? k.one : k.many}` })),
-                size
-            }
+            name: g.name,
+            value: g.max > 0 ? `${total} / ${g.max} ${plural(g.max)}` : `${total} ${plural(total)}`,
+            status: !(g.max > 0) ? null : (total > g.max ? 'Over the limit' : (total === g.max ? 'Full' : null)),
+            over: g.max > 0 && total > g.max,
+            segments: g.max > 0 ? kinds.map(k => ({ kind: k.kind, percent: counts[k.kind] / scale * 100 })) : null,
+            parts: kinds.map(k => ({ kind: k.kind, label: `${counts[k.kind]} ${counts[k.kind] === 1 ? k.one : k.many}` })),
+            size
         };
     }
 }

@@ -45,6 +45,15 @@ export class JobResourceService {
         return this._http.get<JobResourceProjectReport>('/v2/resources', { params });
     }
 
+    /** Computes the verdicts of a project, or of all, again in the background, see job-resource-report.md §1.5. */
+    recomputeVerdicts(projectKey?: string): Observable<void> {
+        let params = new HttpParams();
+        if (projectKey) {
+            params = params.set('project', projectKey);
+        }
+        return this._http.post<void>('/v2/resources/recompute', null, { params });
+    }
+
     getHatcheriesCapacity(): Observable<Array<HatcheryCapacityView>> {
         return this._http.get<Array<HatcheryCapacityView>>('/v2/hatchery/capacity');
     }

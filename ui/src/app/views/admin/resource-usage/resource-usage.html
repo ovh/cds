@@ -6,10 +6,17 @@
         <h2 class="heading">Resource usage across projects
           <app-info-tip text="What the finished jobs of every project reserved and used over the period"></app-info-tip></h2>
         <div class="controls">
+          <nz-segmented [nzOptions]="wasteOptions" [ngModel]="waste" (ngModelChange)="changeWaste($event)"
+            [attr.aria-label]="'Resource'"></nz-segmented>
           <nz-segmented [nzOptions]="periodOptions" [ngModel]="period" (ngModelChange)="changePeriod($event)"
             [attr.aria-label]="'Period'"></nz-segmented>
           <button nz-button type="button" [nzLoading]="loading" (click)="load()" title="Refresh the resource usage"
             aria-label="Refresh the resource usage"><span nz-icon nzType="reload" aria-hidden="true"></span></button>
+          @if (isAdmin) {
+            <button nz-button type="button" [nzLoading]="recomputing" nz-popconfirm
+              nzPopconfirmTitle="Compute again the verdicts of every finished job of every project, with the current rules?"
+              (nzOnConfirm)="recomputeVerdicts()"><span nz-icon nzType="sync" aria-hidden="true"></span>Recompute verdicts</button>
+          }
         </div>
       </header>
 
@@ -21,7 +28,35 @@
             <app-resource-kpis [totals]="summary"></app-resource-kpis>
           }
 
-          <nz-card nzSize="small" [nzTitle]="rankingTitle" [nzExtra]="rankingExtra">
+          <nz-card nzSize="small" class="projects-card" [nzTitle]="projectsTitle" [nzExtra]="projectsLegend">
+            <ng-template #projectsTitle><h3 class="card-title" id="resource-usage-projects">Projects reserving the most
+              <app-info-tip [text]="projectsTip"></app-info-tip></h3></ng-template>
+            <ng-template #projectsLegend>
+              <ul class="legend">
+                <li><span class="swatch used" aria-hidden="true"></span>{{texts.used}}</li>
+                <li><span class="swatch unused" aria-hidden="true"></span>{{texts.unused}}</li>
+              </ul>
+            </ng-template>
+            @if (projectRows.length === 0) {
+              <nz-empty nzNotFoundImage="simple" [nzNotFoundContent]="!loaded ? 'Reading the projects…' : 'No finished job over this period'"></nz-empty>
+            } @else {
+              <ol class="projects" aria-labelledby="resource-usage-projects">
+                @for (p of projectRows; track p.key) {
+                  <li class="project">
+                    <span class="rank" aria-hidden="true">{{p.rank}}</span>
+                    <a class="key" [routerLink]="['/project', p.key, 'resources']" [queryParams]="p.queryParams"
+                      [title]="'Resources of the project ' + p.key">{{p.key}}</a>
+                    <span class="track" aria-hidden="true"><span class="used" [style.width.%]="p.usedWidth"></span><span
+                      class="unused" [style.width.%]="p.unusedWidth"></span></span>
+                    <span class="figure"><strong>{{texts.figure(p.reserved)}}</strong> <span class="unit">{{texts.unit}} reserved</span></span>
+                    <span class="of">{{p.usedShare}} {{texts.usedVerb}} · {{format.runs(p.runs)}}</span>
+                  </li>
+                }
+              </ol>
+            }
+          </nz-card>
+
+          <nz-card nzSize="small" [nzTitle]="rankingTitle">
             <ng-template #rankingTitle><h3 class="card-title" id="resource-usage-ranking">Jobs wasting the most
               <app-info-tip [text]="rankingTip" [content]="rankingTipContent"></app-info-tip></h3></ng-template>
             <ng-template #rankingTipContent>
@@ -30,10 +65,6 @@
                 <div><dt>A row</dt><dd>{{rankingTexts.row}}</dd></div>
                 <div><dt>Links</dt><dd>{{rankingTexts.link}}</dd></div>
               </dl>
-            </ng-template>
-            <ng-template #rankingExtra>
-              <nz-segmented class="waste-choice" nzSize="small" [nzOptions]="wasteOptions" [ngModel]="waste"
-                (ngModelChange)="changeWaste($event)" [attr.aria-label]="'Wasted resource'"></nz-segmented>
             </ng-template>
 
             <div class="table-wrapper" role="region" aria-labelledby="resource-usage-ranking" tabindex="0">
@@ -58,7 +89,10 @@
                   @for (row of table.data; track row.key) {
                     <tr>
                       <td class="number">{{row.rank}}</td>
-                      <td>{{row.aggregate.project_key}}</td>
+                      <td>
+                        <a [routerLink]="['/project', row.aggregate.project_key, 'resources']" [queryParams]="row.projectQueryParams"
+                          [title]="'Resources of the project ' + row.aggregate.project_key">{{row.aggregate.project_key}}</a>
+                      </td>
                       <td>
                         <app-workflow-name [name]="row.aggregate.workflow_name"
                           [scope]="row.aggregate.vcs_server + '/' + row.aggregate.repository"

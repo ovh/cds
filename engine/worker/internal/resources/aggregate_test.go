@@ -60,6 +60,22 @@ func TestAggregatorVM(t *testing.T) {
 	require.LessOrEqual(t, u.CPUP95, u.CPUMax)
 }
 
+func TestAggregatorVMOOMKillsUnderLimit(t *testing.T) {
+	a := newAggregator(false, t0, reading{oomKills: 1, limitOOMs: 4})
+	a.add(t0.Add(time.Second), reading{oomKills: 3, limitOOMs: 5})
+	u := a.usage()
+	require.Equal(t, int64(1), u.OOMKills, "one kill no cgroup OOM explains")
+	require.Equal(t, int64(1), u.OOMKillsUnderLimit)
+
+	a.add(t0.Add(2*time.Second), reading{oomKills: 3, limitOOMs: 9})
+	u = a.usage()
+	require.Zero(t, u.OOMKills, "a cgroup OOM may not lead to a kill: the kills it explains are capped")
+	require.Equal(t, int64(2), u.OOMKillsUnderLimit)
+
+	a.add(t0.Add(3*time.Second), reading{})
+	require.Equal(t, int64(2), a.usage().OOMKillsUnderLimit, "a failed read erases nothing")
+}
+
 func TestAggregatorSkipsFailedReads(t *testing.T) {
 	a := newAggregator(true, t0, reading{cpuBusy: 10})
 	a.add(t0.Add(time.Second), reading{})                // failed read
