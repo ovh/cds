@@ -279,6 +279,24 @@ func TestJobResourceReport(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, sdk.V2JobResourceVerdictFits, report.Verdict)
 
+	// Two restarts keep the lint job: its copies show its report, which the aggregations below count once.
+	lintCopy := lint
+	lintCopy.ID = ""
+	lintCopy.RunAttempt = 2
+	lintCopy.OriginRunJobID = lint.ID
+	require.NoError(t, workflow_v2.InsertRunJob(ctx, db, &lintCopy))
+	lintCopyOfCopy := lintCopy
+	lintCopyOfCopy.ID = ""
+	lintCopyOfCopy.RunAttempt = 3
+	require.NoError(t, workflow_v2.InsertRunJob(ctx, db, &lintCopyOfCopy))
+	for _, id := range []string{lintCopy.ID, lintCopyOfCopy.ID} {
+		var r sdk.V2JobResourceReport
+		require.Equal(t, 200, get(admin, adminPwd, api.getWorkflowRunJobResourcesHandler,
+			map[string]string{"projectKey": proj.Key, "workflowRunID": wr.ID, "jobRunID": id}, "", &r))
+		require.Equal(t, lint.ID, r.RunJobID)
+		require.Equal(t, sdk.V2JobResourceVerdictFits, r.Verdict)
+	}
+
 	// Third job: no CPU limit, on the hatchery default size.
 	unlimited := jobRun
 	unlimited.ID = ""

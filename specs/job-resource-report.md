@@ -26,6 +26,10 @@ time to report what it sees while cleaning up the worker. A report updated after
 completed again. It is removed with the workflow run it belongs to, so its lifetime follows the run
 retention.
 
+A restart of a run copies the jobs it does not run again into its new attempt. A copy never ran: it has
+no report of its own, and shows the report of the job that ran — the first one, however many restarts
+copied it since — which every aggregation counts once.
+
 A report holds no time series: it is a fixed set of values, overwritten by each update. Sending more
 updates costs writes, never storage.
 

@@ -315,6 +315,8 @@ type V2WorkflowRunJob struct {
 	GateInputs         GateInputs             `json:"gate_inputs,omitempty" db:"gate_inputs"`
 	Initiator          V2Initiator            `json:"initiator,omitempty" db:"initiator"`
 	Concurrency        *V2RunConcurrency      `json:"concurrency,omitempty" db:"concurrency"`
+	// OriginRunJobID is set on a job run copied by a restart: the job run that ran, never a copy.
+	OriginRunJobID string `json:"origin_run_job_id,omitempty" db:"origin_run_job_id"`
 }
 
 type V2RunConcurrency struct {
