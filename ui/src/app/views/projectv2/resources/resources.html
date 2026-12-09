@@ -35,6 +35,11 @@
       [attr.aria-label]="'Period'"></nz-segmented>
     <button nz-button type="button" [nzLoading]="loading" (click)="refresh()" title="Refresh the resources"
       aria-label="Refresh the resources"><span nz-icon nzType="reload" aria-hidden="true"></span></button>
+    @if (isAdmin) {
+      <button nz-button type="button" [nzLoading]="recomputing" nz-popconfirm
+        nzPopconfirmTitle="Compute again the verdicts of every finished job of this project, with the current rules?"
+        (nzOnConfirm)="recomputeVerdicts()"><span nz-icon nzType="sync" aria-hidden="true"></span>Recompute verdicts</button>
+    }
   </div>
 </header>
 
@@ -122,7 +127,8 @@
                 tabindex="0" (keydown.enter)="sortFromKeyboard('oom', $event)" (keydown.space)="sortFromKeyboard('oom', $event)">
                 OOM kills
               </th>
-              <th scope="col" rowspan="2">Verdicts</th>
+              <th scope="col" rowspan="2">Last verdict
+                <app-info-tip text="The verdict of the last run of the job on this flavor, so that a fix shows at once; the other columns add up every run of the period"></app-info-tip></th>
             </tr>
             @if (view === 'size') {
               <tr>
@@ -226,13 +232,9 @@
                       }
                     </td>
                     <td>
-                      <ul class="verdicts">
-                        @for (v of row.verdictShares; track v.verdict) {
-                          <li>
-                            <app-resource-verdict [verdict]="v.verdict" [suffix]="v.share"></app-resource-verdict>
-                          </li>
-                        }
-                      </ul>
+                      @if (row.verdict) {
+                        <app-resource-verdict [verdict]="row.verdict"></app-resource-verdict>
+                      }
                     </td>
                   </tr>
                 }
@@ -254,7 +256,7 @@
 
 <ng-template #empty>
   <nz-empty nzNotFoundImage="simple"
-    [nzNotFoundContent]="showAll ? 'No job left by these filters' : 'No job to look at: no run was oversized, undersized or out of memory'"></nz-empty>
+    [nzNotFoundContent]="showAll ? 'No job left by these filters' : 'No job to look at: the last run of every job fits or could not be measured'"></nz-empty>
   @if (hidden > 0) {
     <div class="more-empty"><ng-container [ngTemplateOutlet]="more"></ng-container></div>
   }
@@ -264,10 +266,10 @@
 <ng-template #more>
   <span class="more">
     @if (showAll) {
-      <span>Every job and flavor pair is listed, those whose runs all fit or could not be measured included.</span>
+      <span>Every job and flavor pair is listed, those whose last run fits or could not be measured included.</span>
       <button nz-button nzType="link" nzSize="small" type="button" [disabled]="loading" (click)="changeShowAll(false)"><span nz-icon nzType="up" nzTheme="outline" aria-hidden="true"></span>Show only the jobs to look at</button>
     } @else if (hidden > 0) {
-      <span>{{hidden}} more job and flavor pair{{hidden === 1 ? '' : 's'}}: all {{hidden === 1 ? 'its' : 'their'}} runs fit or could not be measured.</span>
+      <span>{{hidden}} more job and flavor pair{{hidden === 1 ? '' : 's'}}: {{hidden === 1 ? 'its' : 'their'}} last run fits or could not be measured.</span>
       <button nz-button nzType="link" nzSize="small" type="button" [disabled]="loading" (click)="changeShowAll(true)"><span nz-icon nzType="down" nzTheme="outline" aria-hidden="true"></span>Show {{hidden === 1 ? 'it' : 'them'}}</button>
     }
     @if (truncated > 0) {

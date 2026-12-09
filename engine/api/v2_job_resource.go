@@ -70,7 +70,7 @@ func (api *API) jobResourceReportEnabled(ctx context.Context, projectKey string)
 }
 
 func (api *API) canSeeHatcheries(ctx context.Context) bool {
-	return isAdmin(ctx) || api.globalHatcheryManage(ctx, nil) == nil
+	return isAdmin(ctx) || api.globalHatcheryRead(ctx, nil) == nil
 }
 
 func (api *API) postWorkerJobResourcesHandler() ([]service.RbacChecker, service.Handler) {
@@ -230,10 +230,14 @@ func (api *API) getProjectJobResourcesHandler() ([]service.RbacChecker, service.
 		}
 }
 
-const jobResourceRankingCacheDuration = 5 * time.Minute
+const (
+	jobResourceRankingCacheDuration = 5 * time.Minute
+	// jobResourceProjectRankingLimit: the projects reserving the most, see job-resource-report.md §5.6.
+	jobResourceProjectRankingLimit = 10
+)
 
 func (api *API) getJobResourcesRankingHandler() ([]service.RbacChecker, service.Handler) {
-	return service.RBAC(api.globalHatcheryManage),
+	return service.RBAC(api.globalHatcheryRead),
 		func(ctx context.Context, w http.ResponseWriter, req *http.Request) error {
 			since, until, err := parseJobResourcePeriod(req)
 			if err != nil {
@@ -266,7 +270,11 @@ func (api *API) getJobResourcesRankingHandler() ([]service.RbacChecker, service.
 				func() (sdk.V2JobResourceProjectReport, error) {
 					return readJobResourcesForRanking(ctx, api, func(tx gorp.SqlExecutor) (sdk.V2JobResourceProjectReport, error) {
 						jobs, pairs, err := workflow_v2.RankJobResources(ctx, tx, since, until, limit, byMemory)
-						return sdk.V2JobResourceProjectReport{Jobs: jobs, Truncated: max(0, pairs-int64(len(jobs)))}, err
+						if err != nil {
+							return sdk.V2JobResourceProjectReport{}, err
+						}
+						projects, err := workflow_v2.RankProjectJobResources(ctx, tx, since, until, jobResourceProjectRankingLimit, byMemory)
+						return sdk.V2JobResourceProjectReport{Jobs: jobs, Truncated: max(0, pairs-int64(len(jobs))), Projects: projects}, err
 					})
 				})
 			if err != nil {
@@ -292,7 +300,7 @@ func readJobResourcesForRanking[T any](ctx context.Context, api *API, read func(
 }
 
 func (api *API) getHatcheriesCapacityHandler() ([]service.RbacChecker, service.Handler) {
-	return service.RBAC(api.globalHatcheryManage),
+	return service.RBAC(api.globalHatcheryRead),
 		func(ctx context.Context, w http.ResponseWriter, req *http.Request) error {
 			views, err := api.loadHatcheriesCapacity(ctx)
 			if err != nil {
@@ -660,6 +668,41 @@ func (api *API) finalizeJobResourceReports(ctx context.Context) {
 			return
 		}
 	}
+}
+
+// postRecomputeJobResourcesHandler computes again the verdicts of the finalized reports, of a project or of all,
+// after a change of their rules; it answers before it is done, see job-resource-report.md §1.5.
+func (api *API) postRecomputeJobResourcesHandler() ([]service.RbacChecker, service.Handler) {
+	return service.RBAC(api.isAdmin),
+		func(ctx context.Context, w http.ResponseWriter, req *http.Request) error {
+			projectKey := req.URL.Query().Get("project")
+			lockKey := cache.Key("job_resource", "recompute")
+			locked, err := api.Cache.Lock(lockKey, time.Hour, 0, 1)
+			if err != nil {
+				return err
+			}
+			if !locked {
+				return sdk.NewErrorFrom(sdk.ErrLocked, "the verdicts are already being computed again")
+			}
+			api.GoRoutines.Exec(context.Background(), "recomputeJobResourceReports", func(ctx context.Context) {
+				defer api.Cache.Unlock(lockKey) // nolint
+				// A first uuid below any other.
+				after := "00000000-0000-0000-0000-000000000000"
+				var total int
+				for after != "" {
+					var changed int
+					var err error
+					after, changed, err = workflow_v2.RecomputeJobResourceReports(ctx, api.mustDB(), projectKey, after, 500, api.jobResourceThresholds())
+					if err != nil {
+						log.ErrorWithStackTrace(ctx, err)
+						return
+					}
+					total += changed
+				}
+				log.Info(ctx, "job resource reports computed again for project %q: %d verdicts changed", projectKey, total)
+			})
+			return service.WriteJSON(w, nil, http.StatusAccepted)
+		}
 }
 
 func (api *API) recordHatcheryCapacityMetrics(ctx context.Context) error {

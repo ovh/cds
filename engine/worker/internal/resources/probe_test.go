@@ -21,6 +21,7 @@ func TestProbeVM(t *testing.T) {
 	require.Equal(t, int64(2000000*1024), r.memCurrent)
 	require.Equal(t, int64(8000000*1024), r.memLimit)
 	require.Equal(t, int64(3), r.oomKills)
+	require.Equal(t, int64(2), r.limitOOMs, "from the top-level cgroups")
 	require.Equal(t, 2.5, r.cpuStall)
 	require.Equal(t, 1.0, r.memStall)
 }
@@ -57,6 +58,7 @@ func TestProbeCgroupV2(t *testing.T) {
 	require.Equal(t, int64(1073741824-268435456), r.memCurrent, "without the inactive page cache")
 	require.Equal(t, int64(4294967296), r.memLimit)
 	require.Equal(t, int64(1), r.oomKills)
+	require.Zero(t, r.limitOOMs, "the limit of a container is its own")
 	require.Equal(t, 0.3, r.cpuStall)
 	require.Equal(t, 0.1, r.memStall)
 }

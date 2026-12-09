@@ -14,98 +14,109 @@
         <nz-empty nzNotFoundContent="No hatchery reported its capacity"></nz-empty>
       }
 
-      <div nz-row [nzGutter]="[16, 16]">
-        @for (card of cards; track trackCard(card)) {
-          <div nz-col class="cell" [nzXs]="24" [nzLg]="12" [nzXl]="8" [nzXXl]="6">
-            <nz-card class="hatchery" nzSize="small" [class.declining]="card.declining" [nzTitle]="cardTitle">
-              <ng-template #cardTitle>
-                <div class="card-title">
-                  <h3 [id]="'hatchery-' + card.view.hatchery_id" [title]="card.view.hatchery_name">{{card.view.hatchery_name}}</h3>
-                  @if (card.view.capacity) {
-                    <nz-tag>{{card.view.capacity.model_type}}</nz-tag>
-                  }
-                </div>
-              </ng-template>
-
-              <section class="card-body" [attr.aria-labelledby]="'hatchery-' + card.view.hatchery_id">
-                <div class="where">
-                  @if (card.view.capacity) {
-                    <span class="region"><span nz-icon nzType="environment" nzTheme="outline" aria-hidden="true"></span>
-                      <span class="cds-sr-only">region </span>{{card.view.capacity.region}}</span>
-                  }
-                  @if (card.view.updated) {
-                    <span>updated <app-date-from-now [value]="card.view.updated"></app-date-from-now></span>
-                  }
-                </div>
-
-                @if (card.declining) {
-                  <nz-alert class="declining-alert" nzType="warning" nzShowIcon
-                    [nzMessage]="'Declining jobs: ' + card.declining + ' reached'"></nz-alert>
-                }
-
-                @if (!card.view.capacity) {
-                  <div class="muted">No capacity reported</div>
-                } @else {
-                  @for (m of card.meters; track m.key) {
-                    <app-capacity-meter [label]="m.label" [value]="m.value" [percent]="m.percent"
-                      [unlimited]="m.unlimited" [reached]="m.reached" [over]="m.over" [caption]="m.caption"></app-capacity-meter>
-                  }
-                  @if (card.groups.length > 0) {
-                    <div class="groups" role="group" [attr.aria-label]="card.groupsTitle + ' of ' + card.view.hatchery_name">
-                      <div class="groups-title">{{card.groupsTitle}}</div>
-                      @for (g of card.groups; track g.name) {
-                        <div class="group">
-                          <div class="group-head">
-                            <span class="group-name" [title]="g.name">{{g.name}}</span>
-                            <span class="group-value">{{g.value}}</span>
-                          </div>
-                          @if (g.segments) {
-                            <div class="stack" aria-hidden="true">
-                              @for (s of g.segments; track s.kind) {
-                                <span class="segment" [ngClass]="'k-' + s.kind" [style.flex-basis.%]="s.percent"></span>
-                              }
-                            </div>
-                          }
-                          <div class="group-detail">
-                            @for (p of g.parts; track p.kind) {
-                              <span class="part">@if (g.segments) {<span class="swatch" [ngClass]="'k-' + p.kind" aria-hidden="true"></span>}{{p.label}}</span>
-                            }
-                            @if (g.size) {
-                              <span class="part">{{g.size}}</span>
-                            }
-                            @if (g.status) {
-                              <span class="group-status"><span nz-icon [nzType]="g.over ? 'close-circle' : 'warning'"
-                                nzTheme="outline" aria-hidden="true"></span>{{g.status}}</span>
-                            }
-                          </div>
-                        </div>
+      @for (region of regions; track region.name) {
+        <section class="region" [attr.aria-labelledby]="'region-' + region.name">
+          <h3 class="region-title" [id]="'region-' + region.name">
+            <span nz-icon nzType="environment" nzTheme="outline" aria-hidden="true"></span>
+            {{region.name || 'No region reported'}}
+            <span class="region-count">{{region.cards.length}} hatcher{{region.cards.length > 1 ? 'ies' : 'y'}}</span>
+            @if (region.declining > 0) {
+              <nz-tag nzColor="warning"><span nz-icon nzType="warning" nzTheme="outline" aria-hidden="true"></span>
+                {{region.declining}} hatcher{{region.declining > 1 ? 'ies' : 'y'}} declining jobs</nz-tag>
+            }
+          </h3>
+          <div nz-row [nzGutter]="[16, 16]">
+            @for (card of region.cards; track trackCard(card)) {
+              <div nz-col class="cell" [nzXs]="24" [nzLg]="12" [nzXl]="8" [nzXXl]="6">
+                <nz-card class="hatchery" nzSize="small" [class.declining]="card.declining" [nzTitle]="cardTitle">
+                  <ng-template #cardTitle>
+                    <div class="card-title">
+                      <h4 [id]="'hatchery-' + card.view.hatchery_id" [title]="card.view.hatchery_name">{{card.view.hatchery_name}}</h4>
+                      @if (card.view.capacity) {
+                        <nz-tag>{{card.view.capacity.model_type}}</nz-tag>
                       }
                     </div>
-                  }
-                  <div class="usage">
-                    @if (card.view.jobs?.length > 0) {
-                      @if (card.cpu) {
-                        <app-capacity-meter label="CPU of the running jobs" [value]="card.cpu.value + ' vCPU'"
-                          [percent]="card.cpu.percent" [usage]="true" [caption]="card.cpu.caption"></app-capacity-meter>
+                  </ng-template>
+
+                  <section class="card-body" [attr.aria-labelledby]="'hatchery-' + card.view.hatchery_id">
+                    <div class="where">
+                      @if (card.view.updated) {
+                        <span>updated <app-date-from-now [value]="card.view.updated"></app-date-from-now></span>
                       }
-                      @if (card.memory) {
-                        <app-capacity-meter label="Memory of the running jobs" [value]="card.memory.value"
-                          [percent]="card.memory.percent" [usage]="true" [caption]="card.memory.caption"></app-capacity-meter>
-                      }
-                      <app-resource-verdict-bar [verdicts]="card.verdicts" unit="running jobs" [soFar]="true"></app-resource-verdict-bar>
-                      <button nz-button nzType="link" nzSize="small" class="jobs-link" type="button" (click)="showJobs(card)">
-                        {{card.view.jobs.length}} running job{{card.view.jobs.length > 1 ? 's' : ''}}
-                      </button>
-                    } @else {
-                      <div class="muted">No running job</div>
+                    </div>
+
+                    @if (card.declining) {
+                      <nz-alert class="declining-alert" nzType="warning" nzShowIcon
+                        [nzMessage]="'Declining jobs: ' + card.declining + ' reached'"></nz-alert>
                     }
-                  </div>
-                }
-              </section>
-            </nz-card>
+
+                    @if (!card.view.capacity) {
+                      <div class="muted">No capacity reported</div>
+                    } @else {
+                      @for (m of card.meters; track m.key) {
+                        <app-capacity-meter [label]="m.label" [value]="m.value" [percent]="m.percent"
+                          [unlimited]="m.unlimited" [reached]="m.reached" [over]="m.over" [caption]="m.caption"></app-capacity-meter>
+                      }
+                      @if (card.groups.length > 0) {
+                        <div class="groups" role="group" [attr.aria-label]="card.groupsTitle + ' of ' + card.view.hatchery_name">
+                          <div class="groups-title">{{card.groupsTitle}}</div>
+                          @for (g of card.groups; track g.name) {
+                            <div class="group">
+                              <div class="group-head">
+                                <span class="group-name" [title]="g.name">{{g.name}}</span>
+                                <span class="group-value">{{g.value}}</span>
+                              </div>
+                              @if (g.segments) {
+                                <div class="stack" aria-hidden="true">
+                                  @for (s of g.segments; track s.kind) {
+                                    <span class="segment" [ngClass]="'k-' + s.kind" [style.flex-basis.%]="s.percent"></span>
+                                  }
+                                </div>
+                              }
+                              <div class="group-detail">
+                                @for (p of g.parts; track p.kind) {
+                                  <span class="part">@if (g.segments) {<span class="swatch" [ngClass]="'k-' + p.kind" aria-hidden="true"></span>}{{p.label}}</span>
+                                }
+                                @if (g.size) {
+                                  <span class="part">{{g.size}}</span>
+                                }
+                                @if (g.status) {
+                                  <span class="group-status"><span nz-icon [nzType]="g.over ? 'close-circle' : 'warning'"
+                                    nzTheme="outline" aria-hidden="true"></span>{{g.status}}</span>
+                                }
+                              </div>
+                            </div>
+                          }
+                        </div>
+                      }
+                      <div class="usage">
+                        @if (card.view.jobs?.length > 0) {
+                          <button nz-button nzBlock class="jobs-button" type="button" (click)="showJobs(card)"
+                            aria-haspopup="dialog">
+                            <span nz-icon nzType="unordered-list" nzTheme="outline" aria-hidden="true"></span>
+                            <span class="jobs-text">
+                              <span class="jobs-count">{{card.view.jobs.length}} running job{{card.view.jobs.length > 1 ? 's' : ''}}</span>
+                              @if (card.attention > 0) {
+                                <span class="jobs-attention"><span nz-icon nzType="warning" nzTheme="outline" aria-hidden="true"></span>
+                                  {{card.attention}} out of memory or undersized so far</span>
+                              } @else {
+                                <span class="jobs-detail">their usage and verdicts so far</span>
+                              }
+                            </span>
+                            <span nz-icon nzType="right" nzTheme="outline" aria-hidden="true"></span>
+                          </button>
+                        } @else {
+                          <div class="muted">No running job</div>
+                        }
+                      </div>
+                    }
+                  </section>
+                </nz-card>
+              </div>
+            }
           </div>
-        }
-      </div>
+        </section>
+      }
     </div>
   </app-scrollview>
 
@@ -114,7 +125,35 @@
     <ng-container *nzDrawerContent>
       @if (jobsCard) {
         <div class="worker-capacity-drawer">
-        <nz-table #jobsTable [nzData]="jobsCard.view.jobs" nzSize="small" nzShowSizeChanger
+        <div class="drawer-usage">
+          @if (jobsCard.cpu) {
+            <app-capacity-meter label="CPU of the running jobs" [value]="jobsCard.cpu.value + ' vCPU'"
+              [percent]="jobsCard.cpu.percent" [usage]="true" [caption]="jobsCard.cpu.caption"></app-capacity-meter>
+          }
+          @if (jobsCard.memory) {
+            <app-capacity-meter label="Memory of the running jobs" [value]="jobsCard.memory.value"
+              [percent]="jobsCard.memory.percent" [usage]="true" [caption]="jobsCard.memory.caption"></app-capacity-meter>
+          }
+          <app-resource-verdict-bar [verdicts]="jobsCard.verdicts" unit="running jobs" [soFar]="true"></app-resource-verdict-bar>
+        </div>
+        <div class="jobs-stats">
+          @for (group of jobsStats; track group.key) {
+            <div class="stats-group" role="group" [attr.aria-labelledby]="'jobs-stats-' + group.key">
+              <div class="stats-label" [id]="'jobs-stats-' + group.key">{{group.label}}</div>
+              <div class="stats-rows">
+                @for (row of group.rows; track row.value) {
+                  <button type="button" class="stats-row" [class.active]="row.active" [attr.aria-pressed]="row.active"
+                    [title]="row.title" (click)="toggleJobsFilter(group.key, row.value)">
+                    <span class="name">{{row.label}}</span>
+                    <span class="bar" aria-hidden="true"><span [style.width]="row.width"></span></span>
+                    <span class="count">{{row.count}}</span>
+                  </button>
+                }
+              </div>
+            </div>
+          }
+        </div>
+        <nz-table #jobsTable [nzData]="jobsRows" nzSize="small" nzShowSizeChanger
           [nzPageSizeOptions]="jobsPageSizeOptions" [(nzPageIndex)]="jobsPageIndex" [(nzPageSize)]="jobsPageSize"
           [nzShowTotal]="jobsTotal">
           <thead>

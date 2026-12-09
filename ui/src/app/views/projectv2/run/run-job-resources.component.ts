@@ -39,6 +39,8 @@ export class RunJobResourcesComponent implements OnChanges, OnDestroy {
 
     readonly format = JobResourceFormat;
     readonly hostHint = 'Where the worker ran: the docker engine of a swarm hatchery. Only shown to administrators and hatchery managers.';
+    readonly innerLimitHint = 'Processes killed at a memory limit set inside the virtual machine, as a container the job started with a memory limit of its own: '
+        + 'the flavor did not run out of memory, so they make no out of memory verdict.';
 
     private timer: any;
     /** When the job was seen ended, for a report giving no end date. */

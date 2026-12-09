@@ -51,6 +51,14 @@ func (api *API) globalHatcheryManage(ctx context.Context, _ map[string]string) e
 	return api.hasGlobalRole(ctx, sdk.GlobalRoleManageHatchery)
 }
 
+// globalHatcheryRead also lets maintainers read what hatchery managers see, see job-resource-report.md §4.
+func (api *API) globalHatcheryRead(ctx context.Context, vars map[string]string) error {
+	if isMaintainer(ctx) {
+		return nil
+	}
+	return api.globalHatcheryManage(ctx, vars)
+}
+
 func (api *API) globalPluginManage(ctx context.Context, _ map[string]string) error {
 	return api.hasGlobalRole(ctx, sdk.GlobalRoleManagePlugin)
 }

@@ -234,12 +234,3 @@ tr.group-start > * {
 .alert {
   color: var(--viz-alert-text);
 }
-
-.verdicts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}

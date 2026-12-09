@@ -55,6 +55,7 @@ The worker measures every second, locally, and keeps running aggregates; it neve
 | CPU max | highest one-second average |
 | Memory peak | highest memory used |
 | Out of memory kills | number of processes killed for memory during the job |
+| Out of memory kills under an inner limit | on a virtual machine, the ones at a memory limit set inside it |
 | CPU pressure | share of the job duration tasks spent waiting for CPU |
 | Memory pressure | share of the job duration tasks spent stalled on memory |
 
@@ -65,6 +66,11 @@ worker measures its own container, not the host. Memory is the memory the job ca
 file cache the kernel can reclaim is left out, otherwise a job reading many files would look short of
 memory. CPU time and out of memory kills come from the counters the kernel keeps, so nothing happening
 between two samples is lost; the memory peak is the highest of the samples.
+
+On a virtual machine, a process can be killed at a memory limit set inside it, as in a container the
+job started with a memory limit of its own: the machine did not run out of memory, so these kills
+tell nothing of the flavor. Where the machine reports the limits reached by its cgroups (cgroup v2),
+the kills they explain are counted apart, and only the others are the out of memory kills of the job.
 
 A value the worker could not read is not a measure: it never counts as zero usage, and a failed read
 never erases what an earlier one found. A worker that could read nothing at all sends no usage.
@@ -123,6 +129,11 @@ Then a verdict, the first matching one:
 | `fits` | otherwise |
 
 The thresholds are API configuration; the values above are the defaults.
+
+A completed report keeps the verdict it was given. When the rules or the thresholds change, an
+administrator can compute again the derived values and the verdicts of the completed reports, of a
+project or of all, from what they hold: the aggregations then read the new verdicts, while the
+completed jobs already counted per verdict in the metrics (§3.3) stay counted as they were.
 
 A job on the hatchery default size did not choose it, so it is told neither to shrink nor to grow;
 running out of memory still gives `oom`. CPU pressure never makes a job undersized: a job using every
@@ -197,10 +208,15 @@ default size — next to the most it used over the period — its highest CPU p9
 a job is sized on what it needs at worst; and how much of what was reserved came from runs on the
 hatchery default size.
 
+A job and flavor pair takes the verdict of its last run: a job fixed — given more memory, or less — is
+told so by its next run, rather than once the runs before the fix leave the period. The verdicts of
+all its runs are still counted.
+
 A period holds every job CDS ran in it, which can be a great many. The totals of a period — runs,
 core-hours, out of memory kills, verdicts — cover all of them, but the jobs themselves are only
-listed when they have something to say: a job and flavor whose runs were all found fitting, or could
-not be measured, is counted and left out of the list, unless asked for.
+listed when they have something to say: a job and flavor pair whose last run fits or could not be
+measured is counted and left out of the list, unless asked for. The workflows and flavors of the
+period are given all the same, listed or not.
 
 The ranking across projects reads every report of the period: it is computed at most once every few
 minutes, with the totals of the period, and does not give the memory ratio. It ranks every job,
@@ -240,10 +256,11 @@ for a few seconds, as every open overview page reads them.
 | Data | Visible to |
 |---|---|
 | The report of a job | users who can read the project, where the feature is enabled (§4.1) |
-| The worker host of a job | users with the `manage-hatchery` global role |
+| The worker host of a job | users with the `manage-hatchery` global role, and maintainers |
 | Aggregations per project, workflow and job | users who can read the project, where the feature is enabled (§4.1) |
-| Rankings across projects | users with the `manage-hatchery` global role |
-| A hatchery with its running jobs | users with the `manage-hatchery` global role |
+| Rankings across projects | users with the `manage-hatchery` global role, and maintainers |
+| Computing the verdicts again (§1.5) | administrators |
+| A hatchery with its running jobs | users with the `manage-hatchery` global role, and maintainers |
 | Capacity per region and model type, job activity page | administrators; the other users only when the API configuration opens it to them (`queueOverviewEnabled`, off by default), then for the regions they have the `list` or the `execute` role on: a user sees CDS where their jobs run |
 
 Administrators see everything.
@@ -286,12 +303,15 @@ icon-only controls carry a label.
 ### 5.2 Worker Capacity
 
 An administration page, **Worker capacity**, answers "the hatchery runs 50 workers, why not more". It
-shows one card per hatchery, the ones that declined jobs first: the limit that made it decline them,
-its consumption drawn against each of its limits, what that consumption is made of — per docker
-engine, its workers, services and stopped containers drawn against its maximum; per flavor, its
-virtual machines with the vCPU and memory they hold —, how its running jobs use what was allocated to
-them with their verdicts so far, and, on demand, the list of these jobs with project, workflow, job,
-flavor requested and provisioned, current and peak usage.
+shows one card per hatchery, grouped per region, in an order that does not move from one refresh to
+the next — regions, then hatcheries, by name — each region saying how many of its hatcheries decline
+jobs. A card gives the limit that made it decline them, its consumption drawn against each of its
+limits, what that consumption is made of — per docker engine, its workers, services and stopped
+containers drawn against its maximum; per flavor, its virtual machines with the vCPU and memory they
+hold, by name —, and how many jobs it runs, with how many are out of memory or undersized so far. On
+demand, its running jobs: how they use what was allocated to them, their verdicts so far, how many run
+per project, workflow and flavor — picking one narrows the list to it, as in the queue —, and the list
+of them with project, workflow, job, flavor requested and provisioned, current and peak usage.
 
 The lines are drawn against the limit, never against the data, so that a small hatchery never looks
 full. The page is refreshed every 30 seconds.
@@ -300,9 +320,10 @@ full. The page is refreshed every 30 seconds.
 
 The job panel of a workflow run shows a **Resources** section in the job information: flavor
 requested and provisioned with its allocation, CPU average, p95 and max, with the p95 drawn against
-the vCPU allocated, the memory peak drawn against the memory allocated, out of memory kills, the end
-reason, and the verdict. A job on the hatchery default size is marked as such. While the job runs,
-the section shows the usage so far, follows the updates, and gives its verdict as provisional.
+the vCPU allocated, the memory peak drawn against the memory allocated, out of memory kills — those
+under an inner limit apart —, the end reason, and the verdict. A job on the hatchery default size is
+marked as such. While the job runs, the section shows the usage so far, follows the updates, and
+gives its verdict as provisional.
 
 The worker host — the docker engine a swarm worker ran on — is only shown to the users allowed to
 see it (§4).
@@ -313,7 +334,8 @@ The section is only shown where the report is visible (§4.1).
 
 A **Resources** page of the project answers which jobs request resources they do not use, over a
 period chosen by the user, and can be narrowed to a workflow — told apart from a workflow of the same
-name in another repository — or to a flavor. It reads from the summary to the detail:
+name in another repository — or to a flavor, picked among all those of the period, the jobs listed or
+not. It reads from the summary to the detail:
 
 - headline figures: the CPU and the memory used over the period, then what was reserved, told
   apart between what the jobs asked for and what the hatchery default size gave them, and what was
@@ -323,12 +345,12 @@ name in another repository — or to a flavor. It reads from the summary to the 
 - the share of runs per verdict;
 - the jobs to look at, grouped by workflow, then job, then flavor. Each row sums every run of the job
   over the period, which it says, and gives first the size given next to the most used (§3.1),
-  a job on the hatchery default size being marked as such; the figures over time — core-hours and
-  memory-hours reserved, used and never reached — come second, on demand, as they also measure how
-  long a job runs: they come with the building time of the runs, which they are counted over, so
-  that a core-hour reads as the vCPU reserved times that time, and each is drawn as what was used
-  against what was reserved. How many job and flavor pairs are left
-  out, all their runs fitting or not measured, is said, and they can be listed too. The list keeps
+  a job on the hatchery default size being marked as such, and the verdict of its last run (§3.1);
+  the figures over time — core-hours and memory-hours reserved, used and never reached — come
+  second, on demand, as they also measure how long a job runs: they come with the building time of
+  the runs, which they are counted over, so that a core-hour reads as the vCPU reserved times that
+  time, and each is drawn as what was used against what was reserved. How many job and flavor pairs
+  are left out, their last run fitting or not measured, is said, and they can be listed too. The list keeps
   at most a thousand job and flavor pairs, those leaving the most CPU unused, and says how many it
   left out.
 
@@ -343,9 +365,11 @@ on which limit.
 ### 5.6 Resource Usage
 
 A second administration page, **Resource usage**, gives over a period the headline figures of all
-projects, as the Resources page of a project does (§5.4), then ranks the jobs wasting the most CPU or
-memory, as the user picks (§3.1). Each entry says plainly which project, workflow, job and flavor it
-is, with the size given next to the most used, and leads to the Resources page of its project,
-narrowed to the workflow and listing all its jobs, on the same choice. The ranking stops at the hundred
+projects, as the Resources page of a project does (§5.4), then, on CPU or on memory as the user picks,
+the ten projects reserving the most, each drawn as what it reserved split into what it used and what
+it never did, and the jobs wasting the most (§3.1). Each job says plainly which project, workflow, job
+and flavor it is, with the size given next to the most used, and leads to the Resources page of its
+project, narrowed to the workflow and listing all its jobs, on the same choice. A project leads to its
+Resources page, on the same period and choice. The ranking stops at the hundred
 jobs wasting the most, and says how many it left out. The period and the choice are kept in the
 address of the page.

@@ -51,7 +51,7 @@
   gap: 8px;
   min-width: 0;
 
-  h3 {
+  h4 {
     margin: 0;
     font-size: 14px;
     font-weight: 500;
@@ -79,11 +79,28 @@
   gap: 4px 12px;
   color: var(--viz-text-secondary);
   font-size: 12px;
+}
 
-  .region {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
+.region + .region {
+  margin-top: 24px;
+}
+
+.region-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  font-size: 16px;
+  font-weight: 500;
+
+  .region-count {
+    color: var(--viz-text-secondary);
+    font-size: 13px;
+    font-weight: 400;
+  }
+
+  nz-tag {
+    margin: 0;
   }
 }
 
@@ -208,9 +225,141 @@
   border-top: 1px solid var(--viz-border);
 }
 
-.jobs-link {
-  align-self: flex-start;
-  padding-left: 0;
+// The way into the running jobs, with what makes them worth a look.
+.jobs-button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: auto;
+  padding: 6px 12px;
+  text-align: left;
+
+  .jobs-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .jobs-count {
+    font-weight: 500;
+  }
+
+  .jobs-detail {
+    font-size: 12px;
+    color: var(--viz-text-secondary);
+  }
+
+  .jobs-attention {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--viz-alert-text);
+  }
+}
+
+// As the live breakdown of the queue, see queue-stats.scss: a fixed height, biggest first.
+.jobs-stats {
+  display: flex;
+  flex-direction: row;
+  gap: 16px;
+  margin-bottom: 16px;
+
+  .stats-group {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .stats-label {
+    color: var(--viz-text-secondary);
+    font-size: 0.75em;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    margin-bottom: 2px;
+  }
+
+  .stats-rows {
+    display: flex;
+    flex-direction: column;
+    max-height: 120px;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+    padding-right: 8px;
+  }
+
+  .stats-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    min-width: 0;
+    padding: 1px 0;
+    border: none;
+    background: none;
+    color: inherit;
+    font-size: 0.8em;
+    line-height: 1.4;
+    text-align: left;
+    cursor: pointer;
+
+    // Weight only, so that picking a value never moves the row.
+    &.active .name {
+      font-weight: 600;
+    }
+
+    .name {
+      flex: 0 1 45%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .bar {
+      flex: 1;
+      height: 4px;
+      min-width: 0;
+      border-radius: 2px;
+      background-color: rgba(140, 140, 140, .15);
+      overflow: hidden;
+
+      span {
+        display: block;
+        height: 100%;
+        border-radius: 2px;
+        background-color: rgba(140, 140, 140, .75);
+      }
+    }
+
+    .count {
+      flex: 0 0 auto;
+      min-width: 20px;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+
+    &:hover .bar span,
+    &:focus-visible .bar span {
+      background-color: rgba(140, 140, 140, 1);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--viz-focus);
+      outline-offset: -2px;
+    }
+  }
+}
+
+// What the running jobs make of their allocation, above their list.
+// CPU | memory | verdicts on one line; a meter missing leaves its column to the next.
+.drawer-usage {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: 12px 24px;
+  margin-bottom: 16px;
 }
 
 // The drawer overlay is attached to the body, out of reach of :host-context.

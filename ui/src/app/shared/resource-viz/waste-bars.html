@@ -24,8 +24,8 @@
           <span class="unit">{{texts.unit}} {{texts.wasted}}</span>
         </div>
         <div class="verdict">
-          @if (bar.dominant) {
-            <app-resource-verdict [verdict]="bar.dominant.verdict" [suffix]="bar.dominant.share"></app-resource-verdict>
+          @if (bar.row.verdict) {
+            <app-resource-verdict [verdict]="bar.row.verdict" suffix="last run"></app-resource-verdict>
           }
         </div>
       </li>

@@ -10,14 +10,6 @@ export enum JobResourceVerdict {
     Unknown = 'unknown'
 }
 
-export const JobResourceVerdicts: Array<JobResourceVerdict> = [
-    JobResourceVerdict.OOM,
-    JobResourceVerdict.Undersized,
-    JobResourceVerdict.Oversized,
-    JobResourceVerdict.Fits,
-    JobResourceVerdict.Unknown
-];
-
 export class JobResourcePeriod {
     key: string;
     label: string;
@@ -51,6 +43,8 @@ export class JobResourceUsage {
     memory_current: number;
     memory_limit: number;
     oom_kills: number;
+    /** Kills at a memory limit set inside a VM, as a container started by the job: not the flavor's. */
+    oom_kills_under_limit?: number;
     cpu_pressure: number;
     memory_pressure: number;
 }
@@ -124,6 +118,8 @@ export class JobResourceAggregate {
     memory_ratio_p95: number;
     oom_kills: number;
     verdicts: { [verdict: string]: number };
+    /** The verdict of the last run, absent from the ranking across projects. */
+    verdict?: JobResourceVerdict;
     /** The part of the reservation made by runs on the hatchery default size. */
     core_seconds_allocated_default: number;
     memory_seconds_allocated_default: number;
@@ -164,6 +160,11 @@ export class JobResourceProjectReport {
     jobs: Array<JobResourceAggregate>;
     hidden: number;
     truncated?: number;
+    /** Every workflow path and flavor of the period, listed or not. */
+    workflows?: Array<string>;
+    flavors?: Array<string>;
+    /** Across projects only, the projects reserving the most, with no workflow, job nor flavor. */
+    projects?: Array<JobResourceAggregate>;
 }
 
 export enum HatcheryLimit {
@@ -403,28 +404,6 @@ export class JobResourceFormat {
     /** Whether some byte-seconds never reached show as more than 0.00 GiB-hours. */
     static hasMemoryWaste(byteSeconds: number): boolean {
         return byteSeconds >= 0.005 * 3600 * JobResourceFormat.GIB;
-    }
-
-    static verdictShares(verdicts: { [verdict: string]: number }): Array<{ verdict: string, share: string }> {
-        const counts = verdicts ?? {};
-        const total = Object.keys(counts).reduce((n, v) => n + counts[v], 0);
-        if (total === 0) {
-            return [];
-        }
-        return JobResourceVerdicts
-            .filter(v => counts[v] > 0)
-            .map(v => ({ verdict: v, share: JobResourceFormat.percent(counts[v] / total) }));
-    }
-
-    /** Ties go to the most severe verdict, the first one in JobResourceVerdicts. */
-    static dominantVerdict(verdicts: { [verdict: string]: number }): { verdict: string, share: string } {
-        const counts = verdicts ?? {};
-        const total = Object.keys(counts).reduce((n, v) => n + counts[v], 0);
-        if (total === 0) {
-            return null;
-        }
-        const verdict = JobResourceVerdicts.reduce((best, v) => (counts[v] ?? 0) > (counts[best] ?? 0) ? v : best);
-        return { verdict, share: JobResourceFormat.percent(counts[verdict] / total) };
     }
 
     static boundedPercent(value: number, max: number): number {

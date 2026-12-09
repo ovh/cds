@@ -47,16 +47,18 @@ const (
 
 // V2JobResourceUsage: CPU in cores, memory in bytes, pressures as a 0-1 share of the measured duration.
 type V2JobResourceUsage struct {
-	CPUAvg         float64 `json:"cpu_avg"`
-	CPUP95         float64 `json:"cpu_p95"`
-	CPUMax         float64 `json:"cpu_max"`
-	CPUCurrent     float64 `json:"cpu_current"`
-	MemoryPeak     int64   `json:"memory_peak"`
-	MemoryCurrent  int64   `json:"memory_current"`
-	MemoryLimit    int64   `json:"memory_limit,omitempty"`
-	OOMKills       int64   `json:"oom_kills"`
-	CPUPressure    float64 `json:"cpu_pressure"`
-	MemoryPressure float64 `json:"memory_pressure"`
+	CPUAvg        float64 `json:"cpu_avg"`
+	CPUP95        float64 `json:"cpu_p95"`
+	CPUMax        float64 `json:"cpu_max"`
+	CPUCurrent    float64 `json:"cpu_current"`
+	MemoryPeak    int64   `json:"memory_peak"`
+	MemoryCurrent int64   `json:"memory_current"`
+	MemoryLimit   int64   `json:"memory_limit,omitempty"`
+	OOMKills      int64   `json:"oom_kills"`
+	// OOMKillsUnderLimit: kills at a memory limit set inside a VM, not counted in OOMKills, see job-resource-report.md §1.3.
+	OOMKillsUnderLimit int64   `json:"oom_kills_under_limit,omitempty"`
+	CPUPressure        float64 `json:"cpu_pressure"`
+	MemoryPressure     float64 `json:"memory_pressure"`
 }
 
 func (u V2JobResourceUsage) Value() (driver.Value, error) {
@@ -235,6 +237,8 @@ type V2JobResourceAggregate struct {
 	MemoryRatioP95         *float64         `json:"memory_ratio_p95,omitempty" db:"memory_ratio_p95"`
 	OOMKills               int64            `json:"oom_kills" db:"oom_kills"`
 	Verdicts               map[string]int64 `json:"verdicts" db:"-"`
+	// Verdict is the verdict of the last run, see job-resource-report.md §3.1.
+	Verdict V2JobResourceVerdict `json:"verdict,omitempty" db:"verdict"`
 	// BuildingSeconds sums the building time of the runs: core-seconds are vCPU × this time.
 	BuildingSeconds float64 `json:"building_seconds" db:"building_seconds"`
 	// The part of the reservation made by runs on the hatchery default size.
@@ -289,10 +293,15 @@ func (s *V2JobResourceSummary) Add(a V2JobResourceAggregate) {
 type V2JobResourceProjectReport struct {
 	Summary V2JobResourceSummary     `json:"summary"`
 	Jobs    []V2JobResourceAggregate `json:"jobs"`
-	// Hidden counts the pairs left out of Jobs for having no oversized, undersized or oom run.
+	// Hidden counts the pairs left out of Jobs, their last run fitting or not measured.
 	Hidden int64 `json:"hidden"`
+	// Workflows, as vcs_server/repository/workflow_name, and Flavors hold every pair of the period, listed or not.
+	Workflows []string `json:"workflows,omitempty"`
+	Flavors   []string `json:"flavors,omitempty"`
 	// Truncated counts the job and flavor pairs to list that the limit of the list left out.
 	Truncated int64 `json:"truncated,omitempty"`
+	// Projects ranks the projects reserving the most, across projects only; their workflow, job and flavor are empty.
+	Projects []V2JobResourceAggregate `json:"projects,omitempty"`
 }
 
 type QueueOverview struct {
