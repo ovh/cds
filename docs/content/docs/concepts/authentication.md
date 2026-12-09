@@ -91,3 +91,26 @@ When a user is downgraded from admin to another ring, we invalidates all the gro
 If all the groups are invalid the consumer will be disabled.
 When a user ring is set to admin, we check if there are consumers that contains invalid group that can be restored and re-enable consumers if needed.
 
+# Session
+
+A session is opened by a signin with a first level consumer, or with the signin token of a builtin consumer.
+
+## Session ring
+
+A session opened from a first level consumer acts as a regular user, whatever the user's ring. A maintainer or an
+admin raises it from the navigation bar when they need their ring, and lowers it when they are done:
+
+- maintainer is set in one step and stays for the session;
+- admin needs an admin MFA window: with the Corporate SSO driver it is raised by validating MFA, with other drivers in
+  one step. It goes back to regular user after 15 minutes without activity.
+
+## MFA windows
+
+With the Corporate SSO driver, CDS only asks for MFA when it needs it, and validating it keeps the current session.
+A project that requires MFA and admin each need their own MFA window: validating MFA for a project never makes a
+session admin.
+
+The ring and the MFA windows belong to the browser that raised them: the same session used from another browser or
+tool acts as a regular user without MFA.
+
+A session opened with a builtin consumer acts with its user's ring.

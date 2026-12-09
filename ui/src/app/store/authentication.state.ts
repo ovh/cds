@@ -53,6 +53,8 @@ export class AuthenticationState {
                 s.consumer = res.consumer;
                 s.session = res.session;
                 s.driverManifest = res.driver_manifest;
+                s.ring = res.ring;
+                s.mfa = res.mfa;
                 ctx.patchState({
                     summary: s,
                     error: null

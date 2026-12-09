@@ -43,11 +43,6 @@
         }
     }
 
-    nz-tag {
-        font-weight: bold;
-        margin-right: 20px;
-    }
-
     app-search-bar {
         width: 350px;
         margin-right: 20px;
@@ -112,7 +107,9 @@
         }
     }
 
+    // The badges sit on the avatar edge at opposite diagonals: MFA bottom left, ring top right.
     .account-avatar {
+        position: relative;
         display: inline-flex;
         margin-right: 6px;
 
@@ -120,6 +117,30 @@
         nz-avatar {
             color: #24292e;
             font-weight: 600;
+        }
+    }
+
+    // Centred on the 45° points of the 32px avatar circle, with a dark halo to stay readable over
+    // both the avatar and the bar.
+    .account-badge {
+        position: absolute;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 12px;
+        height: 12px;
+        color: white;
+        font-size: 11px;
+        filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000);
+
+        &.account-badge-mfa {
+            bottom: -1px;
+            left: -1px;
+        }
+
+        &.account-badge-ring {
+            top: -1px;
+            right: -1px;
         }
     }
 }
@@ -169,6 +190,27 @@
     margin: 4px 0;
   }
 
+  .navbar-menu-help {
+    max-width: 240px;
+    margin: 0;
+    padding: 2px 16px 6px;
+    color: rgba(0, 0, 0, 0.6);
+    font-size: 12px;
+  }
+
+  .navbar-menu-status {
+    display: flex;
+    align-items: center;
+    margin: 0;
+    padding: 4px 16px 2px;
+    font-weight: 500;
+
+    .anticon {
+      margin-right: 10px;
+      font-size: 14px;
+    }
+  }
+
   .navbar-menu-user {
     display: flex;
     flex-direction: column;
@@ -186,6 +228,7 @@
 }
 
 ::ng-deep body.night .navbar-menu .ant-dropdown-menu-item-group-title,
+::ng-deep body.night .navbar-menu .navbar-menu-help,
 ::ng-deep body.night .navbar-menu .navbar-menu-user-login {
   color: rgba(255, 255, 255, 0.6);
 }

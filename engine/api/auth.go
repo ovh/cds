@@ -73,6 +73,10 @@ func (api *API) getAuthAskSigninHandler() service.Handler {
 			RequireMFA:        QueryBool(r, "require_mfa"),
 			RedirectURI:       QueryString(r, "redirect_uri"),
 			IsFirstConnection: countAdmins == 0,
+			SessionRing:       QueryString(r, "session_ring"),
+		}
+		if signinState.SessionRing != "" && !sdk.IsValidUserRing(signinState.SessionRing) {
+			return sdk.NewErrorFrom(sdk.ErrWrongRequest, "invalid given session ring")
 		}
 		// Get the origin from request if set
 		signinState.Origin = QueryString(r, "origin")
@@ -116,11 +120,14 @@ func (api *API) postAuthSigninHandler() service.Handler {
 		}
 
 		// Extract and validate signin state
+		var signinState sdk.AuthSigninConsumerToken
 		switch x := authDriver.GetDriver().(type) {
 		case sdk.DriverWithSigninStateToken:
-			if _, err := x.CheckSigninStateToken(req); err != nil {
+			s, err := x.CheckSigninStateToken(req)
+			if err != nil {
 				return err
 			}
+			signinState = s
 		}
 
 		// Convert code to external user info
@@ -283,21 +290,21 @@ func (api *API) postAuthSigninHandler() service.Handler {
 			}
 		}
 
-		// Generate a new session for consumer
+		// MFA only counts when CDS asked for it, see specs/session-ring.md
+		mfa := signinState.RequireMFA && userInfo.MFA
+
+		// A browser signed in with this consumer that asks to validate MFA keeps its session (step-up)
+		session := getAuthSession(ctx)
+		currentConsumer := getUserConsumer(ctx)
+		stepUp := signinState.RequireMFA && signinState.Origin != "cdsctl" &&
+			session != nil && currentConsumer != nil && currentConsumer.ID == consumer.ID
+
 		sessionDuration := authDriver.GetSessionDuration()
-		var session *sdk.AuthSession
-		if userInfo.MFA {
-			trackSudo(ctx, w)
-			ctx = context.WithValue(ctx, cdslog.Sudo, true)
-			session, err = authentication.NewSessionWithMFA(ctx, tx, api.Cache, consumer, sessionDuration)
-			if err == nil {
-				log.Info(ctx, "starting new session %s with MFA for consumer %s", session.ID, consumer.ID)
-			}
-		} else {
+		if !stepUp {
 			session, err = authentication.NewSession(ctx, tx, &consumer.AuthConsumer, sessionDuration)
-		}
-		if err != nil {
-			return err
+			if err != nil {
+				return err
+			}
 		}
 
 		// Store the last authentication date on the consumer
@@ -307,7 +314,7 @@ func (api *API) postAuthSigninHandler() service.Handler {
 			return err
 		}
 
-		log.Debug(ctx, "postAuthSigninHandler> new session %s created for %.2f seconds: %+v", session.ID, sessionDuration.Seconds(), session)
+		log.Debug(ctx, "postAuthSigninHandler> session %s signed in for %.2f seconds (step-up: %t): %+v", session.ID, sessionDuration.Seconds(), stepUp, session)
 
 		// Generate a jwt for current session
 		jwt, err := authentication.NewSessionJWT(session, userInfo.ExternalTokenID)
@@ -331,6 +338,10 @@ func (api *API) postAuthSigninHandler() service.Handler {
 		// Set a cookie with the jwt token
 		api.SetCookie(w, service.JWTCookieName, jwt, session.ExpireAt, true)
 
+		if err := api.signinSessionBrowser(ctx, w, r, session, u.Ring, authDriver.GetManifest(), stepUp, mfa, signinState.SessionRing); err != nil {
+			return err
+		}
+
 		// Prepare http response
 		resp := sdk.AuthConsumerSigninResponse{
 			Token:  jwt,
@@ -352,6 +363,9 @@ func (api *API) postAuthSignoutHandler() service.Handler {
 
 		// Delete the jwt cookie value
 		api.UnsetCookie(w, service.JWTCookieName, true)
+		if err := api.resetSessionBrowser(w, sdk.SessionBrowserFromCookies(r)); err != nil {
+			return err
+		}
 
 		return service.WriteJSON(w, nil, http.StatusOK)
 	}
@@ -409,6 +423,7 @@ func (api *API) getAuthMe() service.Handler {
 		if m == nil || c == nil || s == nil {
 			return sdk.WithStack(sdk.ErrUnauthorized)
 		}
+		ring := c.Ring()
 
 		// Clean user and consumer aggregated data
 		u := *c.AuthConsumerUser.AuthentifiedUser
@@ -420,6 +435,8 @@ func (api *API) getAuthMe() service.Handler {
 			Consumer:       *c,
 			Session:        *s,
 			DriverManifest: *m,
+			Ring:           ring,
+			MFA:            isMFA(ctx),
 		}, http.StatusOK)
 	}
 }
@@ -442,10 +459,12 @@ func (api *API) getAuthSession() service.Handler {
 		if err != nil {
 			return err
 		}
+		api.setSessionRing(ctx, c, s, sdk.SessionBrowserFromHeaders(r.Header))
 
 		return service.WriteJSON(w, sdk.AuthCurrentConsumerResponse{
 			Consumer: *c,
 			Session:  *s,
+			Ring:     c.Ring(),
 		}, http.StatusOK)
 	}
 }

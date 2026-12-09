@@ -10,6 +10,7 @@ export class SearchResult {
 	label: string;
 	description: string;
 	variants: Array<string>;
+	mfa_required: boolean;
 }
 
 export class SearchResponse {

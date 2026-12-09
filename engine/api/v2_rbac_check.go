@@ -49,6 +49,7 @@ func (api *API) getCheckSessionProjectAccessHandler() ([]service.RbacChecker, se
 					return err
 				}
 				userConsumer.AuthConsumerUser.AuthentifiedUser = user
+				api.setSessionRing(ctx, userConsumer, session, sdk.SessionBrowserFromHeaders(req.Header))
 				if !userConsumer.Maintainer() && !hasRole {
 					return sdk.WrapError(sdk.ErrUnauthorized, "user with id %q doesn't have the right %q on project %q", userConsumer.AuthConsumerUser.AuthentifiedUserID, checkRequest.Role, checkRequest.ProjectKey)
 				}

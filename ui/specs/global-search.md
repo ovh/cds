@@ -32,6 +32,10 @@ lets the UI offer a per-ref link.
 
 Projects also carry a description, shown alongside the result.
 
+A project that requires MFA is flagged, when the driver of the session supports MFA: the result shows
+a padlock, open when MFA is validated in this browser, closed when opening the project will ask for
+it, see [session-ring.md](../../specs/session-ring.md).
+
 ---
 
 ## 2 — Query Syntax

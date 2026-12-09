@@ -53,6 +53,7 @@ func TestPostUpdateWorkflowAsCodeHandler(t *testing.T) {
 		InsecureSkipVerifyTLS: true,
 		SessionToken:          jwt,
 	})
+	assets.AddSessionBrowserToClient(t, client, tsURL, jwt)
 
 	_, _ = assets.InsertService(t, db, t.Name()+"_HOOKS", sdk.TypeHooks)
 	_, _ = assets.InsertService(t, db, t.Name()+"_VCS", sdk.TypeVCS)
@@ -260,6 +261,7 @@ func TestPostMigrateWorkflowAsCodeHandler(t *testing.T) {
 		InsecureSkipVerifyTLS: true,
 		SessionToken:          jwt,
 	})
+	assets.AddSessionBrowserToClient(t, client, tsURL, jwt)
 
 	UUID := sdk.UUID()
 

@@ -269,6 +269,7 @@ func (api *API) getWorkflowAccessHandler() service.Handler {
 		if err != nil {
 			return sdk.NewErrorWithStack(err, sdk.ErrUnauthorized)
 		}
+		api.setSessionRing(ctx, consumer, session, sdk.SessionBrowserFromHeaders(r.Header))
 		if consumer.Disabled {
 			return sdk.WrapError(sdk.ErrUnauthorized, "consumer (%s) is disabled", consumer.ID)
 		}

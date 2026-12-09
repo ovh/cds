@@ -48,6 +48,24 @@
           color: rgba(255, 255, 255, 0.45);
         }
       }
+
+      // Open padlock when the browser validated MFA, closed when the project will ask for it
+      .mfa {
+        margin-left: 6px;
+        color: #ad4e00;
+
+        &.mfa-validated {
+          color: #237804;
+        }
+
+        :host-context(.night) & {
+          color: #ffa940;
+
+          &.mfa-validated {
+            color: #73d13d;
+          }
+        }
+      }
     }
 
     .variants {

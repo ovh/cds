@@ -19,7 +19,12 @@ export class AuthenticationService {
         return this._http.get<AuthCurrentConsumerResponse>('/auth/me');
     }
 
-    askSignin(consumerType: string, origin: string, redirectURI: string, requireMFA: boolean): Observable<AuthDriverSigningRedirect> {
+    setSessionRing(ring: string): Observable<AuthCurrentConsumerResponse> {
+        return this._http.put<AuthCurrentConsumerResponse>('/auth/me/ring', { ring });
+    }
+
+    askSignin(consumerType: string, origin: string, redirectURI: string, requireMFA: boolean,
+        sessionRing?: string): Observable<AuthDriverSigningRedirect> {
         let params = new HttpParams();
         if (origin) {
             params = params.append('origin', origin);
@@ -29,6 +34,9 @@ export class AuthenticationService {
         }
         if (requireMFA) {
             params = params.append('require_mfa', String(requireMFA));
+        }
+        if (sessionRing) {
+            params = params.append('session_ring', sessionRing);
         }
         return this._http.get<AuthDriverSigningRedirect>(`/auth/consumer/${consumerType}/askSignin`, { params });
     }

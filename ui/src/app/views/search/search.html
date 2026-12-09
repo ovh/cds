@@ -27,6 +27,12 @@
           <ng-template #runTitle>
             <div class="title">
               <a [routerLink]="item.defaultLink.path" [queryParams]="item.defaultLink.params">{{item.result.label}}</a>
+              @if (item.result.mfa_required) {
+                <span class="mfa" [class.mfa-validated]="mfa" [title]="mfaLabel">
+                  <span nz-icon [nzType]="mfa ? 'unlock' : 'lock'" nzTheme="outline" aria-hidden="true"></span>
+                  <span class="cds-sr-only">{{ mfaLabel }}</span>
+                </span>
+              }
               @switch (item.result.type) {
                 @case ('project') {
                   <app-searchable class="id" [link]="['/search']"

@@ -5,6 +5,8 @@ import { SearchService } from "app/service/search.service";
 import { AutoUnsubscribe } from "app/shared/decorator/autoUnsubscribe";
 import { ErrorUtils } from "app/shared/error.utils";
 import { Filter, FilterText } from "app/shared/input/input-filter.component";
+import { Store } from "@ngxs/store";
+import { AuthenticationState } from "app/store/authentication.state";
 import { NzMessageService } from "ng-zorro-antd/message";
 import { lastValueFrom, Subscription } from "rxjs";
 
@@ -98,18 +100,27 @@ export class SearchComponent implements OnInit, OnDestroy {
 	filterText: string = '';
 	totalCount: number = 0;
 	pageIndex: number = 1;
+	mfa: boolean;
+	mfaLabel: string;
+	authSubscription: Subscription;
 
 	constructor(
 		private _searchService: SearchService,
 		private _messageService: NzMessageService,
 		private _cd: ChangeDetectorRef,
 		private _router: Router,
-		private _activatedRoute: ActivatedRoute
+		private _activatedRoute: ActivatedRoute,
+		private _store: Store
 	) { }
 
 	ngOnDestroy(): void { } // Should be set to use @AutoUnsubscribe with AOT
 
 	ngOnInit(): void {
+		this.authSubscription = this._store.select(AuthenticationState.summary).subscribe(s => {
+			this.mfa = !!s?.mfa;
+			this.mfaLabel = this.mfa ? 'Requires MFA, validated in this browser' : 'Requires MFA, not validated in this browser: it will be asked';
+			this._cd.markForCheck();
+		});
 		this.loadFilters();
 		this.queryParamsSub = this._activatedRoute.queryParams.subscribe(values => {
 			this.filterText = FilterText.fromQueryParams(values, ['page']);

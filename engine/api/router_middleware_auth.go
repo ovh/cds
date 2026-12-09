@@ -124,7 +124,7 @@ func (api *API) authOptionalMiddleware(ctx context.Context, w http.ResponseWrite
 
 	// Check for session based on jwt from context
 	sessionID := claims.StandardClaims.Id
-	session, err := authentication.CheckSession(ctx, api.mustDB(), api.Cache, sessionID)
+	session, err := authentication.CheckSession(ctx, api.mustDB(), sessionID)
 	if err != nil {
 		log.Warn(ctx, "authMiddleware> cannot find a valid session for given JWT: %v", err)
 	}
@@ -227,6 +227,7 @@ func (api *API) handleAuthMiddlewareUserConsumer(ctx context.Context, w http.Res
 		return ctx, sdk.WrapError(sdk.ErrUnauthorized, "consumer driver (%s) was not found", consumer.Type)
 	}
 	ctx = context.WithValue(ctx, contextDriverManifest, driverManifest)
+	ctx = context.WithValue(ctx, contextSessionMFA, api.setSessionRing(ctx, consumer, getAuthSession(ctx), sdk.SessionBrowserFromCookies(req)))
 
 	// Add contacts for consumer's user
 	if err := user.LoadOptions.WithContacts(ctx, api.mustDB(), consumer.AuthConsumerUser.AuthentifiedUser); err != nil {

@@ -133,6 +133,7 @@ func Test_websocketGetWorkflowEvent(t *testing.T) {
 		InsecureSkipVerifyTLS: true,
 		SessionToken:          jwt,
 	})
+	assets.AddSessionBrowserToClient(t, client, tsURL, jwt)
 	go client.WebsocketEventsListen(context.TODO(), sdk.NewGoRoutines(context.TODO()), chanMessageToSend, chanMessageReceived, chanErrorReceived)
 	var lastResponse *sdk.WebsocketEvent
 	go func() {
@@ -279,6 +280,7 @@ func TestWebsocketNoEventLoose(t *testing.T) {
 		InsecureSkipVerifyTLS: true,
 		SessionToken:          jwt,
 	})
+	assets.AddSessionBrowserToClient(t, client1, tsURL, jwt)
 	go client1.WebsocketEventsListen(context.TODO(), sdk.NewGoRoutines(ctx), chan1MessageToSend, chan1MessageReceived, chan1ErrorReceived)
 	var client1EventCount int64
 	go func() {
@@ -311,6 +313,7 @@ func TestWebsocketNoEventLoose(t *testing.T) {
 		InsecureSkipVerifyTLS: true,
 		SessionToken:          jwt,
 	})
+	assets.AddSessionBrowserToClient(t, client2, tsURL, jwt)
 	var client2EventCount int64
 	go client2.WebsocketEventsListen(context.TODO(), sdk.NewGoRoutines(ctx), chan2MessageToSend, chan2MessageReceived, chan2ErrorReceived)
 	go func() {

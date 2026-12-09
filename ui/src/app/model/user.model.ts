@@ -12,21 +12,43 @@ export class PermissionSummary {
     projects: { [key: string]: PermissionSummaryProject };
 }
 
+export const UserRings = ['USER', 'MAINTAINER', 'ADMIN'];
+
 export class AuthSummary {
     user: AuthentifiedUser;
     consumer: AuthConsumer;
     session: AuthSession;
     driverManifest: AuthDriverManifest;
+    // Ring the session runs with, at most the user's ring.
+    ring: string;
+    // MFA is validated for the session in this browser.
+    mfa: boolean;
 
     constructor() { }
 
     isAdmin(): boolean {
-        const dontNeedMFA = !this.driverManifest.support_mfa;
-        return this.user.ring === 'ADMIN' && (dontNeedMFA || this.session.mfa);
+        return this.ring === 'ADMIN';
     }
 
     isMaintainer(): boolean {
-        return this.user.ring === 'MAINTAINER' || this.user.ring === 'ADMIN';
+        return this.ring === 'MAINTAINER' || this.ring === 'ADMIN';
+    }
+
+    // Rings the session can be set to, builtin consumers act with their user's ring.
+    availableRings(): Array<string> {
+        if (this.consumer.type === 'builtin') {
+            return [];
+        }
+        return UserRings.slice(0, UserRings.indexOf(this.user.ring) + 1);
+    }
+
+    // MFA can be validated for the session, builtin consumers have none.
+    supportsMFA(): boolean {
+        return this.driverManifest.support_mfa && this.consumer.type !== 'builtin';
+    }
+
+    ringNeedsSignin(ring: string): boolean {
+        return ring === 'ADMIN' && this.driverManifest.support_mfa;
     }
 }
 

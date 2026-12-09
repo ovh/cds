@@ -8,9 +8,11 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ovh/cds/engine/api/database/gorpmapping"
 	"github.com/ovh/cds/engine/api/project"
 	"github.com/ovh/cds/engine/api/rbac"
 	"github.com/ovh/cds/engine/api/search"
+	"github.com/ovh/cds/engine/featureflipping"
 	"github.com/ovh/cds/engine/service"
 	"github.com/ovh/cds/sdk"
 )
@@ -101,6 +103,16 @@ func (api *API) getSearchHandler() ([]service.RbacChecker, service.Handler) {
 			}, offset, limit)
 			if err != nil {
 				return err
+			}
+
+			if supportMFA(ctx) {
+				for i := range res {
+					if res[i].Type == sdk.ProjectSearchResultType {
+						_, res[i].MFARequired = featureflipping.IsEnabled(ctx, gorpmapping.Mapper, api.mustDB(), sdk.FeatureMFARequired, map[string]string{
+							"project_key": res[i].ID,
+						})
+					}
+				}
 			}
 
 			w.Header().Add("X-Total-Count", fmt.Sprintf("%d", count))

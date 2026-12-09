@@ -50,6 +50,20 @@ func SetHeader(key, value string) RequestModifier {
 	}
 }
 
+type contextSessionBrowser struct{}
+
+// WithSessionBrowser forwards what a browser raised for its session with the requests made with the returned
+// context, for a service checking an access on behalf of that session.
+func WithSessionBrowser(ctx context.Context, b sdk.SessionBrowser) context.Context {
+	return context.WithValue(ctx, contextSessionBrowser{}, b)
+}
+
+// SessionBrowserFromContext returns what WithSessionBrowser forwards.
+func SessionBrowserFromContext(ctx context.Context) sdk.SessionBrowser {
+	b, _ := ctx.Value(contextSessionBrowser{}).(sdk.SessionBrowser)
+	return b
+}
+
 // WithQueryParameter add query parameters to your http.Request
 func WithQueryParameter(key, value string) RequestModifier {
 	return func(req *http.Request) {
@@ -390,6 +404,7 @@ func (c *client) Stream(ctx context.Context, httpClient HTTPClient, method strin
 		req.Header.Set("Date", date)
 		req.Header.Set("X-CDS-RemoteTime", date)
 		req.Header.Set(cdslog.HeaderRequestID, requestID)
+		SessionBrowserFromContext(ctx).SetHeaders(req.Header)
 
 		if c.config.Verbose {
 			log.Printf("Stream > context> %s\n", telemetry.DumpContext(ctx))

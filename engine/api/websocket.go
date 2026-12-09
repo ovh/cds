@@ -263,6 +263,9 @@ func (a *API) getWebsocketHandler() service.Handler {
 		}
 		defer c.Close()
 
+		ctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+
 		uc := getUserConsumer(ctx)
 
 		wsClient := websocket.NewClient(c)
@@ -290,6 +293,8 @@ func (a *API) getWebsocketHandler() service.Handler {
 
 		a.WSServer.AddClient(wsClient, wsClientData)
 		defer a.WSServer.RemoveClient(wsClient.UUID())
+
+		a.closeWebsocketWithAdminWindow(ctx, r, wsClient)
 
 		return wsClient.Listen(ctx, a.GoRoutines)
 	}

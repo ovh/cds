@@ -5,6 +5,7 @@ import { APIConfig } from 'app/model/config.service';
 import { Help } from 'app/model/help.model';
 import { Project } from 'app/model/project.model';
 import { AuthSummary } from 'app/model/user.model';
+import { AuthenticationService } from 'app/service/authentication/authentication.service';
 import { RouterService } from 'app/service/router/router.service';
 import { AutoUnsubscribe } from 'app/shared/decorator/autoUnsubscribe';
 import { SignoutCurrentUser } from 'app/store/authentication.action';
@@ -49,6 +50,8 @@ export class NavbarComponent implements OnInit, OnDestroy {
         { value: 'light', label: 'navbar_theme_light', icon: 'sun' },
         { value: 'night', label: 'navbar_theme_dark', icon: 'moon' }
     ];
+    readonly ringIcons = { USER: 'user', MAINTAINER: 'eye', ADMIN: 'crown' };
+    readonly ringLabels = { USER: 'User', MAINTAINER: 'Maintainer', ADMIN: 'Admin' };
     // Light fills: the dark initials on them and the dark navbar around them both keep a contrast ratio above 7:1
     static readonly avatarColors = ['#91caff', '#adc6ff', '#d3adf7', '#ffadd2', '#87e8de', '#b7eb8f', '#ffe58f', '#ffbb96'];
     userDisplayName: string;
@@ -72,7 +75,8 @@ export class NavbarComponent implements OnInit, OnDestroy {
         private _cd: ChangeDetectorRef,
         private _projectService: ProjectService,
         private _messageService: NzMessageService,
-        private _v2ProjectService: V2ProjectService
+        private _v2ProjectService: V2ProjectService,
+        private _authenticationService: AuthenticationService
     ) { }
 
     ngOnDestroy(): void { } // Should be set to use @AutoUnsubscribe with AOT
@@ -185,18 +189,39 @@ export class NavbarComponent implements OnInit, OnDestroy {
         });
     }
 
-    mfaLogin(): void {
-        const consumerType = this.currentAuthSummary.consumer.type;
-        this._store.dispatch(new SignoutCurrentUser()).subscribe(
-            () => {
-                this._router.navigate([`/auth/ask-signin/${consumerType}`], {
-                    queryParams: {
-                        redirect_uri: this._router.url,
-                        require_mfa: true
-                    }
-                });
+    // Validate MFA for the current session, the browser comes back with its MFA window open
+    validateMFA(): void {
+        this._router.navigate([`/auth/ask-signin/${this.currentAuthSummary.consumer.type}`], {
+            queryParams: {
+                redirect_uri: this._router.url,
+                require_mfa: true
             }
-        );
+        });
+    }
+
+    setRing(ring: string): void {
+        if (ring === this.currentAuthSummary.ring) {
+            return;
+        }
+        if (this.currentAuthSummary.ringNeedsSignin(ring)) {
+            // Validate MFA for the current session, the browser comes back raised
+            this._router.navigate([`/auth/ask-signin/${this.currentAuthSummary.consumer.type}`], {
+                queryParams: {
+                    redirect_uri: this._router.url,
+                    require_mfa: true,
+                    session_ring: ring
+                }
+            });
+            return;
+        }
+        this._authenticationService.setSessionRing(ring).subscribe({
+            // Reload so that every view and the websocket pick up the new ring
+            next: () => window.location.reload(),
+            error: (e) => {
+                this._messageService.error(`Unable to switch ring: ${ErrorUtils.print(e)}`, { nzDuration: 2000 });
+                this._cd.markForCheck();
+            }
+        });
     }
 
     generateBookmarkLink(b: Bookmark): Array<string> {
