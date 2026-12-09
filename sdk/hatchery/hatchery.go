@@ -785,6 +785,13 @@ func getWorkerModelV2(ctx context.Context, h InterfaceWithModels, jobInf sdk.V2Q
 			return nil, sdk.WrapError(err, "unable to get openstack spec")
 		}
 		workerStarterModel.OpenstackSpec = openstackSpec
+	case sdk.WorkerModelTypeVM:
+		// The hatchery builds the command that starts the worker in the VM
+		var vmSpec sdk.V2WorkerModelVMSpec
+		if err := json.Unmarshal(jobInf.Model.Spec, &vmSpec); err != nil {
+			return nil, sdk.WrapError(err, "unable to get vm spec")
+		}
+		workerStarterModel.VMSpec = vmSpec
 	}
 
 	var mem int64

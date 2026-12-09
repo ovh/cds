@@ -140,6 +140,7 @@ type WorkerStarterWorkerModel struct {
 	DockerSpec    V2WorkerModelDockerSpec
 	OpenstackSpec V2WorkerModelOpenstackSpec
 	VSphereSpec   V2WorkerModelVSphereSpec
+	VMSpec        V2WorkerModelVMSpec
 	Commit        string
 	Flavor        string
 	Memory        int64
@@ -168,6 +169,9 @@ func (w WorkerStarterWorkerModel) GetFlavor(reqs RequirementList, defaultFlavor 
 		}
 		if w.VSphereSpec.Flavor != "" {
 			return w.VSphereSpec.Flavor
+		}
+		if w.VMSpec.Flavor != "" {
+			return w.VMSpec.Flavor
 		}
 		for _, r := range reqs {
 			if r.Type == FlavorRequirement && r.Value != "" {

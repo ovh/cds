@@ -129,7 +129,7 @@ var (
 		//{"darwin/386", OSArchRequirement, "darwin/386"},
 		{Name: "darwin/amd64", Type: OSArchRequirement, Value: "darwin/amd64"},
 		//{"darwin/arm", OSArchRequirement, "darwin/arm"},
-		//{"darwin/arm64", OSArchRequirement, "darwin/arm64"},
+		{Name: "darwin/arm64", Type: OSArchRequirement, Value: "darwin/arm64"},
 		//{"dragonfly/amd64", OSArchRequirement, "dragonfly/amd64"},
 		{Name: "freebsd/386", Type: OSArchRequirement, Value: "freebsd/386"},
 		{Name: "freebsd/amd64", Type: OSArchRequirement, Value: "freebsd/amd64"},
