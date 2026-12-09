@@ -1365,6 +1365,9 @@ func (api *API) restartWorkflowRun(ctx context.Context, tx gorpmapper.SqlExecuto
 		duplicatedRJ := rj
 		duplicatedRJ.ID = ""
 		duplicatedRJ.RunAttempt = wr.RunAttempt
+		if duplicatedRJ.OriginRunJobID == "" {
+			duplicatedRJ.OriginRunJobID = rj.ID
+		}
 		if err := workflow_v2.InsertRunJob(ctx, tx, &duplicatedRJ); err != nil {
 			return err
 		}

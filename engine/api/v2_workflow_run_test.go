@@ -1287,6 +1287,60 @@ func TestPostRestartWorkflowRun_BuildingRun(t *testing.T) {
 	require.Equal(t, 400, w.Code)
 }
 
+// A job kept by restarts points at the job run that ran, never at a copy.
+func TestRestartWorkflowRun_KeptJobOrigin(t *testing.T) {
+	api, db, _ := newTestAPI(t)
+	ctx := context.TODO()
+
+	admin, _ := assets.InsertAdminUser(t, db)
+	proj := assets.InsertTestProject(t, db, api.Cache, sdk.RandomString(10), sdk.RandomString(10))
+	vcsServer := assets.InsertTestVCSProject(t, db, proj.ID, "github", "github")
+	repo := assets.InsertTestProjectRepository(t, db, proj.Key, vcsServer.ID, sdk.RandomString(10))
+	wr := sdk.V2WorkflowRun{
+		ProjectKey:   proj.Key,
+		VCSServerID:  vcsServer.ID,
+		VCSServer:    vcsServer.Name,
+		RepositoryID: repo.ID,
+		Repository:   repo.Name,
+		WorkflowName: sdk.RandomString(10),
+		WorkflowSha:  "123",
+		WorkflowRef:  "master",
+		RunAttempt:   1,
+		RunNumber:    1,
+		Started:      time.Now(),
+		LastModified: time.Now(),
+		Status:       sdk.V2WorkflowRunStatusFail,
+		Initiator:    &sdk.V2Initiator{UserID: admin.ID, User: admin.Initiator()},
+	}
+	require.NoError(t, workflow_v2.InsertRun(ctx, db, &wr))
+	ran := sdk.V2WorkflowRunJob{
+		Status:        sdk.V2WorkflowRunJobStatusSkipped,
+		WorkflowRunID: wr.ID,
+		ProjectKey:    proj.Key,
+		JobID:         "job1",
+		RunAttempt:    wr.RunAttempt,
+		Initiator:     *wr.Initiator,
+	}
+	require.NoError(t, workflow_v2.InsertRunJob(ctx, db, &ran))
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+	servicesClients := mock_services.NewMockClient(ctrl)
+	services.NewClient = func(_ []sdk.Service) services.Client { return servicesClients }
+	defer func() { services.NewClient = services.NewDefaultClient }()
+	servicesClients.EXPECT().DoJSONRequest(gomock.Any(), "POST", "/item/duplicate", gomock.Any(), gomock.Any(), gomock.Any()).Times(2)
+
+	kept := ran
+	for attempt := int64(2); attempt <= 3; attempt++ {
+		require.NoError(t, api.restartWorkflowRun(ctx, db, &wr, map[string]sdk.V2WorkflowRunJob{kept.ID: kept}))
+		jobs, err := workflow_v2.LoadRunJobsByRunID(ctx, db, wr.ID, attempt)
+		require.NoError(t, err)
+		require.Len(t, jobs, 1)
+		require.Equal(t, ran.ID, jobs[0].OriginRunJobID)
+		kept = jobs[0]
+	}
+}
+
 func TestPostRestartWorkflowRun_NoFailingJob(t *testing.T) {
 	api, db, _ := newTestAPI(t)
 

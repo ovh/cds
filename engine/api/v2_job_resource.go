@@ -152,7 +152,12 @@ func (api *API) getWorkflowRunJobResourcesHandler() ([]service.RbacChecker, serv
 			if err != nil {
 				return err
 			}
-			report, err := workflow_v2.LoadJobResourceReport(ctx, api.mustDB(), runJob.ID)
+			// A job run copied by a restart shows the report of the one that ran, see job-resource-report.md §1.1.
+			reportRunJobID := runJob.ID
+			if runJob.OriginRunJobID != "" {
+				reportRunJobID = runJob.OriginRunJobID
+			}
+			report, err := workflow_v2.LoadJobResourceReport(ctx, api.mustDB(), reportRunJobID)
 			if err != nil {
 				return err
 			}
