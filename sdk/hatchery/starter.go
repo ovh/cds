@@ -58,6 +58,7 @@ func workerStarterRunning(ctx context.Context, h Interface, j workerStarterReque
 	if m == nil { // Start a worker for a job
 		telemetry.Record(ctx, GetMetrics().SpawningWorkers, 1)
 		spawned := spawnWorkerForJob(j.ctx, h, j)
+		startingWorkers.done(j.id)
 		if spawned {
 			telemetry.Record(ctx, GetMetrics().SpawnedWorkers, 1)
 		} else {
@@ -164,6 +165,7 @@ func spawnWorkerForJob(ctx context.Context, h Interface, j workerStarterRequest)
 		Requirements: j.requirements,
 		HatcheryName: h.Name(),
 	}
+	startingWorkers.named(j.id, arg.WorkerName)
 
 	if sdk.IsValidUUID(j.id) {
 		jobRun, err := h.CDSClientV2().V2HatcheryTakeJob(ctx, j.region, j.id)

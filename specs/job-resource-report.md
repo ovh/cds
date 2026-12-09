@@ -156,6 +156,12 @@ it, and the containers stopped and not removed yet all count against it, so it c
 fewer workers than its maximum. Its containers are reported apart from its workers, against the sum
 of the maximums of its engines, a drained or paused engine counting for neither.
 
+A worker takes time to appear once a job is taken: an image to pull, services to start first. The
+workers a hatchery is starting count against its maximum until they appear, and a swarm hatchery
+chooses the docker engine of a job by what the engine holds and what the starts in progress on it will
+add, reserving there the worker and the services of the job. Starting many jobs at once can then
+neither go past the maximum workers nor pile them on a single engine.
+
 The groups depend on the provider, each with what it counts, the vCPU and memory it holds, and its
 own maximum when it has one:
 

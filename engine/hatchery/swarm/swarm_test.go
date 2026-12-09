@@ -330,7 +330,7 @@ func TestHatcherySwarm_Spawn(t *testing.T) {
 	defer gock.Off()
 	h := InitTestHatcherySwarm(t)
 	h.Config.Name = "swarmy"
-	h.dockerClients["default"].MaxContainers = 2
+	h.dockerClients["default"].MaxContainers = 3
 
 	m := sdk.Model{
 		ID:   1,
@@ -392,6 +392,31 @@ func TestHatcherySwarm_Spawn(t *testing.T) {
 		},
 	})
 	assert.NoError(t, err)
+	require.True(t, gock.IsDone())
+	require.Zero(t, h.dockerClients["default"].reserved, "released once the containers exist")
+}
+
+func TestHatcherySwarm_SpawnCountsReservedContainers(t *testing.T) {
+	defer gock.Off()
+	h := InitTestHatcherySwarm(t)
+	h.Config.Name = "swarmy"
+	h.dockerClients["default"].MaxContainers = 3
+	// A spawn in progress on the engine, its container not created yet.
+	h.dockerClients["default"].reserved = 1
+
+	m := sdk.Model{ID: 1, Name: "my-model", Group: &sdk.Group{ID: 1, Name: "mygroup"}}
+	containers := []types.Container{{Names: []string{"worker1"}, Labels: map[string]string{LabelHatchery: "swarmy"}}}
+	gock.New("https://lolcat.local").Get("/v6.66/containers/json").Reply(http.StatusOK).JSON(containers)
+
+	err := h.SpawnWorker(context.TODO(), hatchery.SpawnArguments{
+		JobID:        "1",
+		Model:        sdk.WorkerStarterWorkerModel{ModelV1: &m},
+		WorkerName:   "swarmy-worker1",
+		Requirements: []sdk.Requirement{{Name: "pg", Type: sdk.ServiceRequirement, Value: "postgresql:5.6.6"}},
+	})
+	require.Error(t, err, "1 container and 1 reserved leave no room for a worker and its service")
+	require.Equal(t, "no docker engine available", sdk.ExtractHTTPError(err).Error())
+	require.Equal(t, 1, h.dockerClients["default"].reserved)
 	require.True(t, gock.IsDone())
 }
 
@@ -506,6 +531,22 @@ func TestHatcherySwarm_CanAllocateResourcesMaxContainerReached(t *testing.T) {
 		},
 	}
 
+	gock.New("https://lolcat.local").Get("/v6.66/containers/json").Reply(http.StatusOK).JSON(containers)
+	can, err := h.CanAllocateResources(context.TODO(), sdk.WorkerStarterWorkerModel{ModelV1: &m}, "1", []sdk.Requirement{})
+	assert.False(t, can)
+	require.Nil(t, err)
+	assert.True(t, gock.IsDone())
+}
+
+func TestHatcherySwarm_CanAllocateResourcesCountsReservedContainers(t *testing.T) {
+	defer gock.Off()
+	h := InitTestHatcherySwarm(t)
+	h.Config.Name = "swarmy"
+	h.dockerClients["default"].MaxContainers = 2
+	h.dockerClients["default"].reserved = 1
+	m := sdk.Model{ID: 1, Name: "my-model", Group: &sdk.Group{ID: 1, Name: "mygroup"}}
+
+	containers := []types.Container{{Names: []string{"worker1"}, Labels: map[string]string{LabelHatchery: "swarmy"}}}
 	gock.New("https://lolcat.local").Get("/v6.66/containers/json").Reply(http.StatusOK).JSON(containers)
 	can, err := h.CanAllocateResources(context.TODO(), sdk.WorkerStarterWorkerModel{ModelV1: &m}, "1", []sdk.Requirement{})
 	assert.False(t, can)
