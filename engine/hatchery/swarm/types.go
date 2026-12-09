@@ -1,6 +1,7 @@
 package swarm
 
 import (
+	"sync"
 	"sync/atomic"
 
 	docker "github.com/moby/moby/client"
@@ -57,6 +58,8 @@ type HatcherySwarm struct {
 	hatcheryCommon.Common
 	Config        HatcheryConfiguration
 	dockerClients map[string]*dockerClient
+	// engineChoice guards the choice of a docker engine and the reserved counts of the engines.
+	engineChoice sync.Mutex
 }
 
 type dockerClient struct {
@@ -66,6 +69,8 @@ type dockerClient struct {
 	// drained is refreshed from the engine labels, see EngineLabelDrain
 	drained atomic.Bool
 	pause   enginePause
+	// reserved counts the containers of the spawns that chose this engine and may not be listed yet.
+	reserved int
 }
 
 // DockerEngineConfiguration is a configuration to be able to connect to a docker engine

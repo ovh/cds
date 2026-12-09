@@ -194,6 +194,30 @@ func TestCheckCapacitiesRecordsMaxWorker(t *testing.T) {
 	require.Equal(t, []string{sdk.HatcheryLimitWorkers}, h.limits.List())
 }
 
+func TestCheckCapacitiesCountsStartingWorkers(t *testing.T) {
+	mockHatchery, mockCDSClient := newWorkerPoolMocks(t)
+	mockCDSClient.EXPECT().WorkerList(gomock.Any()).Return([]sdk.Worker{
+		{ID: "1", Name: "w1", Status: sdk.StatusBuilding},
+		{ID: "2", Name: "w2", Status: sdk.StatusBuilding},
+	}, nil)
+	// The pool edits the list it is given.
+	mockHatchery.EXPECT().WorkersStarted(gomock.Any()).DoAndReturn(func(context.Context) ([]string, error) {
+		return []string{"w1", "w2"}, nil
+	}).Times(2)
+	var cfg service.HatcheryCommonConfiguration
+	cfg.Provision.MaxWorker = 4
+	mockHatchery.EXPECT().Configuration().Return(cfg).AnyTimes()
+	h := &hatcheryWithLimits{MockInterface: mockHatchery}
+
+	defer hatchery.StartWorker("job-a", "")()
+	defer hatchery.StartWorker("job-b", "w1")()
+	require.True(t, hatchery.CheckCapacities(context.TODO(), h), "w1 is listed already, job-a makes the third worker")
+
+	defer hatchery.StartWorker("job-c", "w3")()
+	require.False(t, hatchery.CheckCapacities(context.TODO(), h), "job-c makes the fourth")
+	require.Equal(t, []string{sdk.HatcheryLimitWorkers}, h.limits.List())
+}
+
 func TestUsesDefaultSize(t *testing.T) {
 	docker := &sdk.V2WorkerModel{Type: sdk.WorkerModelTypeDocker}
 	openstack := &sdk.V2WorkerModel{Type: sdk.WorkerModelTypeOpenstack}

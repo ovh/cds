@@ -22,3 +22,12 @@ var CheckCapacities = checkCapacities
 func SpawnWorkerForJob(ctx context.Context, h Interface, jobID, region string, model sdk.WorkerStarterWorkerModel) bool {
 	return spawnWorkerForJob(ctx, h, workerStarterRequest{id: jobID, region: region, model: model})
 }
+
+// StartWorker marks a worker as starting for a job, named once given a name; the returned func ends it.
+func StartWorker(jobID, workerName string) func() {
+	startingWorkers.add(jobID)
+	if workerName != "" {
+		startingWorkers.named(jobID, workerName)
+	}
+	return func() { startingWorkers.done(jobID) }
+}

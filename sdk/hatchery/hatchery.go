@@ -420,6 +420,7 @@ func handleJob(ctx context.Context, hostname string, h Interface, jobID int64, c
 
 	logStepInfo(currentCtx, "processed", j.Queued)
 	stats.Record(currentCtx, GetMetrics().JobsProcessed.M(1))
+	startingWorkers.add(workerRequest.id)
 	workersStartChan <- workerRequest
 
 	return nil
@@ -557,6 +558,7 @@ func handleJobV2(ctx context.Context, h Interface, jobRunID string, cacheAttempt
 
 	logStepInfo(ctx, "processed", jobInfo.RunJob.Queued)
 	stats.Record(ctx, GetMetrics().JobsProcessed.M(1))
+	startingWorkers.add(workerRequest.id)
 	workersStartChan <- workerRequest
 	return nil
 }

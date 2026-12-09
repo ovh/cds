@@ -218,6 +218,16 @@ func (h *HatcherySwarm) SpawnWorker(ctx context.Context, spawnArgs hatchery.Spaw
 	telemetry.Current(ctx, telemetry.Tag(telemetry.TagWorker, spawnArgs.WorkerName), telemetry.Tag(telemetry.TagWorkflowNodeJobRun, spawnArgs.JobID))
 	log.Debug(ctx, "hatchery> swarm> SpawnWorker> Spawning worker %s", spawnArgs.WorkerName)
 
+	// The worker and the services started next to it
+	needed := 1 + len(spawnArgs.Services)
+	if !sdk.IsJobIDForRegister(spawnArgs.JobID) {
+		for _, r := range spawnArgs.Requirements {
+			if r.Type == sdk.ServiceRequirement {
+				needed++
+			}
+		}
+	}
+
 	// Choose a dockerEngine
 	var dockerClient *dockerClient
 	var foundDockerClient, enginesFull bool
@@ -227,6 +237,8 @@ func (h *HatcherySwarm) SpawnWorker(ctx context.Context, spawnArgs hatchery.Spaw
 
 	_, next := telemetry.Span(ctx, "swarm.chooseDockerEngine")
 	var listErr error
+	// Concurrent spawns would all see the same counts before any of them creates its containers.
+	h.engineChoice.Lock()
 	for dname, dclient := range h.dockerClients {
 		if !dclient.available() {
 			log.Debug(ctx, "hatchery> swarm> SpawnWorker> docker engine %s is drained or paused", dname)
@@ -239,14 +251,14 @@ func (h *HatcherySwarm) SpawnWorker(ctx context.Context, spawnArgs hatchery.Spaw
 			continue
 		}
 
-		nbContainersFromHatchery := len(containers)
+		nbContainersFromHatchery := len(containers) + dclient.reserved
 
-		// If client has enough space to start a container
-		if nbContainersFromHatchery < h.dockerClients[dname].MaxContainers {
-			clientFillRate := float64(nbContainersFromHatchery) / float64(h.dockerClients[dname].MaxContainers)
+		// If client has enough space to start the containers
+		if nbContainersFromHatchery+needed <= dclient.MaxContainers {
+			clientFillRate := float64(nbContainersFromHatchery) / float64(dclient.MaxContainers)
 			if fillrate > clientFillRate || fillrate == -1 {
 				fillrate = clientFillRate
-				dockerClient = h.dockerClients[dname]
+				dockerClient = dclient
 				foundDockerClient = true
 			}
 			if fillrate == 0 {
@@ -256,6 +268,10 @@ func (h *HatcherySwarm) SpawnWorker(ctx context.Context, spawnArgs hatchery.Spaw
 			enginesFull = true
 		}
 	}
+	if foundDockerClient {
+		dockerClient.reserved += needed
+	}
+	h.engineChoice.Unlock()
 	next()
 
 	if !foundDockerClient {
@@ -267,6 +283,12 @@ func (h *HatcherySwarm) SpawnWorker(ctx context.Context, spawnArgs hatchery.Spaw
 		}
 		return spawnError(listErr, "no docker engine available")
 	}
+	// Once SpawnWorker returns, its containers are listed.
+	defer func() {
+		h.engineChoice.Lock()
+		dockerClient.reserved -= needed
+		h.engineChoice.Unlock()
+	}()
 
 	//Memory for the worker
 	memory := int64(h.Config.DefaultMemory)
@@ -620,7 +642,9 @@ func (h *HatcherySwarm) CanAllocateResources(ctx context.Context, model sdk.Work
 			continue
 		}
 
-		nbContainersFromHatchery := len(cs)
+		h.engineChoice.Lock()
+		nbContainersFromHatchery := len(cs) + dockerClient.reserved
+		h.engineChoice.Unlock()
 
 		// Checking the number of container on each docker engine
 		if nbContainersFromHatchery >= dockerClient.MaxContainers {
