@@ -18,6 +18,7 @@ import (
 	"github.com/ovh/cds/engine/hatchery/local"
 	"github.com/ovh/cds/engine/hatchery/openstack"
 	"github.com/ovh/cds/engine/hatchery/swarm"
+	"github.com/ovh/cds/engine/hatchery/tart"
 	"github.com/ovh/cds/engine/hatchery/vsphere"
 	"github.com/ovh/cds/engine/hooks"
 	"github.com/ovh/cds/engine/migrateservice"
@@ -189,6 +190,14 @@ See $ engine config command for more details.
 				}
 				serviceConfs = append(serviceConfs, serviceConf{arg: a, service: vsphere.New(), cfg: *conf.Hatchery.VSphere})
 				names = append(names, conf.Hatchery.VSphere.Name)
+				types = append(types, sdk.TypeHatchery)
+
+			case sdk.TypeHatchery + ":tart":
+				if conf.Hatchery.Tart == nil {
+					sdk.Exit("Unable to start: missing service %s configuration", a)
+				}
+				serviceConfs = append(serviceConfs, serviceConf{arg: a, service: tart.New(), cfg: *conf.Hatchery.Tart})
+				names = append(names, conf.Hatchery.Tart.Name)
 				types = append(types, sdk.TypeHatchery)
 
 			case sdk.TypeHooks:
