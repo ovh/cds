@@ -10,8 +10,7 @@ is one of its `osArch`, `darwin/arm64` by default.
   Kubernetes. It does not run Tart.
 * Each Mac runs [Tart](https://tart.run) and **tart-api**, a small HTTPS
   service that clones, boots and deletes Tart VMs on behalf of its callers.
-  tart-api has its own repository, with its API contract, its configuration
-  and an Ansible playbook to deploy it: install it from there.
+  tart-api has its own repository.
 * The CDS worker runs in the VM. It downloads itself from the CDS API and
   talks to the API and the CDN directly: the VMs must reach both, HTTP and
   TCP (logs).
@@ -71,28 +70,16 @@ RSA key of the hatchery (`commonConfiguration.rsaPrivateKey`), with the claims:
 | `exp` | now + 30 s                                          |
 | `jti` | a random UUID: tart-api accepts a token once        |
 
-On the Mac, tart-api must know the hatchery as an issuer: its name, as in
-`commonConfiguration.name`, and its public key. Export the public key from the
-private key of the configuration:
-
-```bash
-openssl rsa -in hatchery.key -pubout -out my-mac-hatchery.pub.pem
-```
+tart-api knows each hatchery as an issuer: its name, as in
+`commonConfiguration.name`, and its public key. It only holds public keys.
 
 ## Certificate pinning
 
 tart-api speaks TLS 1.3 only, with a self-signed certificate. The hatchery
 does not use the system roots nor check the host name: it accepts exactly the
 certificate whose SHA-256 fingerprint is the `certFingerprint` of the
-endpoint, and nothing else. Read the fingerprint on the Mac:
-
-```bash
-openssl x509 -in cert.pem -noout -fingerprint -sha256
-```
-
-The fingerprint is accepted in hex, with or without colons, in any case. A
-new certificate on the Mac needs the new fingerprint in the hatchery
-configuration.
+endpoint, and nothing else. A new certificate on a Mac needs its new
+fingerprint in the hatchery configuration.
 
 ## Flavors
 
@@ -143,100 +130,29 @@ no credentials are needed.
 
 Job services are not supported: a job with services is refused.
 
+## Health
+
+* `/mon/tart-api` checks every Mac (`GET /v1/status`): one line per Mac, named
+  by its `audience`, with its VM count. It answers 503 as soon as a Mac does
+  not answer: it is the route for a monitoring probe.
+* `/mon/status` backs the liveness probe and the heartbeat. It does not call
+  the Macs, so a Mac down never restarts the hatchery.
+* The capacity report has one group per Mac: its VM slots and running VMs.
+
 ## Configuration
 
-Generate a configuration with `engine config new hatchery:tart`, then set at
-least:
+`engine config new hatchery:tart` writes a commented configuration. The
+settings of this hatchery:
 
-```toml
-[hatchery.tart]
-  defaultFlavor = "macos-m"
-  # Delete a VM whose worker is not registered after this delay (seconds)
-  registrationTimeout = 600
+| Setting                      | Meaning                                                              |
+|------------------------------|----------------------------------------------------------------------|
+| `endpoints[].url`            | URL of the tart-api of a Mac                                         |
+| `endpoints[].certFingerprint`| SHA-256 fingerprint of its certificate (see [Certificate pinning](#certificate-pinning)) |
+| `endpoints[].audience`       | `aud` of the tokens for this Mac, as configured in its tart-api      |
+| `flavors[]`                  | `name`, `cpu`, `memoryMiB` (see [Flavors](#flavors))                 |
+| `defaultFlavor`              | flavor of the VMs that ask for none or for an unknown one           |
+| `registrationTimeout`        | seconds after which a VM whose worker is not registered is deleted  |
 
-  [[hatchery.tart.endpoints]]
-    url = "https://mac-1.example.org:8443"
-    certFingerprint = "<SHA-256 fingerprint of the tart-api certificate>"
-    audience = "tart-api-mac-1"
-
-  [[hatchery.tart.endpoints]]
-    url = "https://mac-2.example.org:8443"
-    certFingerprint = "<SHA-256 fingerprint of the tart-api certificate>"
-    audience = "tart-api-mac-2"
-
-  [hatchery.tart.commonConfiguration]
-    name = "my-mac-hatchery"
-    osArch = ["darwin/arm64"]
-    rsaPrivateKey = "<PEM of the hatchery RSA key>"
-
-    [hatchery.tart.commonConfiguration.api]
-      tokenV2 = "<token of the hatchery consumer>"
-      [hatchery.tart.commonConfiguration.api.http]
-        url = "https://cds-api.example.org"
-
-    [hatchery.tart.commonConfiguration.provision]
-      # 2 VMs per Mac
-      maxWorker = 4
-      maxConcurrentProvisioning = 4
-      region = "macos"
-```
-
-Set `provision.workerApiHttp.url` and `provision.workerCdn` when the VMs reach
-the API or the CDN by another address than the hatchery.
-
-## End-to-end check
-
-1. Deploy tart-api on a Mac from its repository, with the hatchery as an
-   issuer, and pull the image on the Mac.
-2. Create the region, the hatchery and its permission on CDS, as an
-   administrator:
-
-   ```bash
-   cdsctl experimental region add macos
-   cdsctl experimental hatchery add my-mac-hatchery   # prints the tokenV2
-   cdsctl experimental rbac import hatchery-permission.yml
-   ```
-
-   with `hatchery-permission.yml`:
-
-   ```yaml
-   name: my-mac-hatchery
-   hatcheries:
-     - role: start-worker
-       region: macos
-       hatchery: my-mac-hatchery
-   regions:
-     - role: execute
-       region: macos
-       all_users: true
-   ```
-
-3. Check that the API serves the `darwin/arm64` worker:
-   `curl -fsI https://cds-api.example.org/download/worker/darwin/arm64`
-   answers 200. The API serves `<api.download.directory>/cds-worker-darwin-arm64`,
-   or downloads the GitHub release of its own version when that file is
-   missing: with a development build of the API, put a worker built from the
-   same commit there.
-4. Start the hatchery with the configuration above:
-   `engine start hatchery:tart --config hatchery.toml`. Its `/mon/tart-api`
-   shows one line per Mac, with its VM count, and answers 503 when a Mac does
-   not answer: point a monitoring probe at it. `/mon/status`, which backs the
-   liveness probe and the heartbeat, does not call the Macs.
-5. In a repository analysed by CDS, add the worker model above and a workflow:
-
-   ```yaml
-   # .cds/workflows/macos.yml
-   name: macos
-   jobs:
-     hello:
-       region: macos
-       runs-on: macos-xcode
-       steps:
-         - run: |
-             sw_vers
-             uname -m
-   ```
-
-6. Run the workflow. Expect: the VM in `GET /v1/vms` of the Mac, the worker
-   registered, the step logs with the output of `sw_vers`, the final status of
-   the job, and the VM gone from the Mac shortly after.
+`provision.workerApiHttp.url` and `provision.workerCdn` give the addresses of
+the API and the CDN as seen from the VMs, when they differ from the
+hatchery's.
