@@ -15,6 +15,7 @@ import (
 	"go.opencensus.io/tag"
 
 	"github.com/ovh/cds/engine/api/event"
+	"github.com/ovh/cds/engine/api/event_v2"
 	"github.com/ovh/cds/engine/api/mail"
 	"github.com/ovh/cds/engine/api/migrate"
 	"github.com/ovh/cds/engine/api/services"
@@ -333,6 +334,10 @@ func (api *API) initMetrics(ctx context.Context) error {
 		}
 	}
 
+	if err := event_v2.InitMetrics(ctx); err != nil {
+		log.Error(ctx, "unable to expose the metrics of the events_v2 loop: %v", err)
+	}
+
 	api.computeMetrics(ctx)
 
 	return err
@@ -409,6 +414,7 @@ func (api *API) computeQueueMetrics(ctx context.Context) {
 				api.countMetricRange(ctx, "v2_waiting", "50_more_2min_less_5min", api.Metrics.v2Queue, queryV2WaitingInterval, now5min, now2min)
 				api.countMetricRange(ctx, "v2_waiting", "60_more_5min_less_10min", api.Metrics.v2Queue, queryV2WaitingInterval, now10min, now5min)
 				api.countMetricRange(ctx, "v2_waiting", "70_more_10min", api.Metrics.v2Queue, queryV2WaitingOlder, now10min)
+				event_v2.RecordQueueSize(ctx, api.Cache)
 				api.processStatusMetrics(ctx)
 			}
 		}

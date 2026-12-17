@@ -17,6 +17,7 @@ import (
 	"github.com/ovh/cds/sdk/cdsclient"
 	"github.com/ovh/cds/sdk/interpolate"
 	cdslog "github.com/ovh/cds/sdk/log"
+	"github.com/ovh/cds/sdk/telemetry"
 	"github.com/rockbears/log"
 
 	"github.com/ovh/cds/engine/api/notification_v2"
@@ -57,6 +58,9 @@ func Dequeue(ctx context.Context, db *gorp.DbMap, store cache.Store, goroutines 
 			log.Error(ctx, "EventV2.DequeueEvent> store.DequeueWithContext err: %v", err)
 			continue
 		}
+		if !event.Timestamp.IsZero() {
+			telemetry.RecordFloat64(ctx, metricEventAge, time.Since(event.Timestamp).Seconds())
+		}
 
 		wg := sync.WaitGroup{}
 
@@ -64,6 +68,9 @@ func Dequeue(ctx context.Context, db *gorp.DbMap, store cache.Store, goroutines 
 		wg.Add(1)
 		goroutines.Exec(ctx, "event.pushToElasticSearch", func(ctx context.Context) {
 			defer wg.Done()
+			defer func(start time.Time) {
+				telemetry.RecordFloat64(telemetry.ContextWithTag(ctx, tagConsumer, "elasticsearch"), metricConsumerDuration, time.Since(start).Seconds())
+			}(time.Now())
 			if err := pushToElasticSearch(ctx, db, event); err != nil {
 				log.Error(ctx, "EventV2.pushToElasticSearch: %v", err)
 			}
@@ -80,6 +87,9 @@ func Dequeue(ctx context.Context, db *gorp.DbMap, store cache.Store, goroutines 
 		wg.Add(1)
 		goroutines.Exec(ctx, "event.websockets", func(ctx context.Context) {
 			defer wg.Done()
+			defer func(start time.Time) {
+				telemetry.RecordFloat64(telemetry.ContextWithTag(ctx, tagConsumer, "websockets"), metricConsumerDuration, time.Since(start).Seconds())
+			}(time.Now())
 			pushToWebsockets(ctx, store, event)
 		})
 
@@ -87,6 +97,9 @@ func Dequeue(ctx context.Context, db *gorp.DbMap, store cache.Store, goroutines 
 		wg.Add(1)
 		goroutines.Exec(ctx, "event.notifications", func(ctx context.Context) {
 			defer wg.Done()
+			defer func(start time.Time) {
+				telemetry.RecordFloat64(telemetry.ContextWithTag(ctx, tagConsumer, "project_notifications"), metricConsumerDuration, time.Since(start).Seconds())
+			}(time.Now())
 			if err := pushNotifications(ctx, db, event); err != nil {
 				log.Error(ctx, "EventV2.pushNotifications: %v", err)
 			}
@@ -96,6 +109,9 @@ func Dequeue(ctx context.Context, db *gorp.DbMap, store cache.Store, goroutines 
 		wg.Add(1)
 		goroutines.Exec(ctx, "event.workflow.notifications", func(ctx context.Context) {
 			defer wg.Done()
+			defer func(start time.Time) {
+				telemetry.RecordFloat64(telemetry.ContextWithTag(ctx, tagConsumer, "workflow_notifications"), metricConsumerDuration, time.Since(start).Seconds())
+			}(time.Now())
 			ctx = context.WithValue(ctx, cdslog.Project, event.ProjectKey)
 			ctx = context.WithValue(ctx, cdslog.VCSServer, event.VCSName)
 			ctx = context.WithValue(ctx, cdslog.Repository, event.Repository)
@@ -147,6 +163,7 @@ func workflowNotifications(ctx context.Context, db *gorp.DbMap, store cache.Stor
 	// send the build status on run start, restart and end
 	vcsClient, err := repositoriesmanager.AuthorizedClient(ctx, db, store, event.ProjectKey, event.VCSName)
 	if err != nil {
+		telemetry.Record(telemetry.ContextWithTag(ctx, tagEventType, event.Type, tagResult, "error"), metricBuildStatuses, 1)
 		return sdk.WrapError(err, "can't get AuthorizedClient for %v/%v", event.ProjectKey, event.VCSName)
 	}
 
@@ -176,8 +193,10 @@ func workflowNotifications(ctx context.Context, db *gorp.DbMap, store cache.Stor
 
 	log.Info(ctx, "send build status on repo %s for ref %s on commit %s", run.Contexts.Git.Repository, run.Contexts.Git.Ref, run.Contexts.Git.Sha)
 	if err := vcsClient.SetStatus(ctx, buildStatus); err != nil {
+		telemetry.Record(telemetry.ContextWithTag(ctx, tagEventType, event.Type, tagResult, "error"), metricBuildStatuses, 1)
 		return sdk.WrapError(err, "can't send the build status for %v/%v", event.ProjectKey, event.VCSName)
 	}
+	telemetry.Record(telemetry.ContextWithTag(ctx, tagEventType, event.Type, tagResult, "sent"), metricBuildStatuses, 1)
 
 	if event.Type != sdk.EventRunEnded {
 		return nil
