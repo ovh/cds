@@ -16,6 +16,9 @@ const (
 	tagConsumer  = "consumer"
 	tagEventType = "event_type"
 	tagResult    = "result"
+
+	// The consumer tag of the queue events are published to, before being dispatched.
+	consumerDispatch = "dispatch"
 )
 
 // Nil until InitMetrics: telemetry.Record ignores a nil measure.
@@ -24,40 +27,51 @@ var (
 	metricEventAge         *stats.Float64Measure
 	metricConsumerDuration *stats.Float64Measure
 	metricBuildStatuses    *stats.Int64Measure
+	metricDropped          *stats.Int64Measure
 )
 
 func InitMetrics(ctx context.Context) error {
-	metricQueueSize = stats.Int64("cds/events_v2/queue_size", "events waiting in the events_v2 queue", stats.UnitDimensionless)
-	metricEventAge = stats.Float64("cds/events_v2/event_age_seconds", "time between an event being published and being taken from the queue", stats.UnitSeconds)
+	metricQueueSize = stats.Int64("cds/events_v2/queue_size", "events waiting in an events_v2 queue", stats.UnitDimensionless)
+	metricEventAge = stats.Float64("cds/events_v2/event_age_seconds", "time between an event being published and being taken by a consumer", stats.UnitSeconds)
 	metricConsumerDuration = stats.Float64("cds/events_v2/consumer_duration_seconds", "time a consumer took on an event", stats.UnitSeconds)
 	metricBuildStatuses = stats.Int64("cds/events_v2/build_statuses", "build statuses sent to the VCS service", stats.UnitDimensionless)
+	metricDropped = stats.Int64("cds/events_v2/dropped", "events not handed to a consumer whose queue is full", stats.UnitDimensionless)
 
+	consumer := []tag.Key{telemetry.MustNewKey(tagConsumer)}
 	return telemetry.RegisterView(ctx,
-		telemetry.NewViewLast("cds/events_v2/queue_size", metricQueueSize, nil),
+		telemetry.NewViewLast("cds/events_v2/queue_size", metricQueueSize, consumer),
 		&view.View{
 			Name:        "cds/events_v2/event_age_seconds",
-			Description: "Time between an event being published and being taken from the queue",
+			Description: "Time between an event being published and being taken by a consumer",
 			Measure:     metricEventAge,
+			TagKeys:     consumer,
 			Aggregation: view.Distribution(0.1, 0.5, 1, 2, 5, 10, 30, 60, 300, 900, 3600, 10800),
 		},
 		&view.View{
 			Name:        "cds/events_v2/consumer_duration_seconds",
-			Description: "Time a consumer took on an event; the loop takes the next event once every consumer is done",
+			Description: "Time a consumer took on an event",
 			Measure:     metricConsumerDuration,
-			TagKeys:     []tag.Key{telemetry.MustNewKey(tagConsumer)},
+			TagKeys:     consumer,
 			Aggregation: view.Distribution(0.01, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60),
 		},
 		telemetry.NewViewCount("cds/events_v2/build_statuses", metricBuildStatuses,
 			[]tag.Key{telemetry.MustNewKey(tagEventType), telemetry.MustNewKey(tagResult)}),
+		telemetry.NewViewCount("cds/events_v2/dropped", metricDropped, consumer),
 	)
 }
 
-// RecordQueueSize is sampled apart from the loop, which stops taking events, and recording, when a consumer holds it.
+// RecordQueueSize is sampled apart from the consumers, which stop recording while a slow call holds them.
 func RecordQueueSize(ctx context.Context, store cache.Store) {
-	n, err := store.QueueLen(eventQueue)
-	if err != nil {
-		log.Error(ctx, "EventV2.RecordQueueSize: %v", err)
-		return
+	queues := map[string]string{consumerDispatch: eventQueue}
+	for _, c := range Consumers {
+		queues[c] = eventQueue + ":" + c
 	}
-	telemetry.Record(ctx, metricQueueSize, int64(n))
+	for consumer, queue := range queues {
+		n, err := store.QueueLen(queue)
+		if err != nil {
+			log.Error(ctx, "EventV2.RecordQueueSize: %s: %v", queue, err)
+			continue
+		}
+		telemetry.Record(telemetry.ContextWithTag(ctx, tagConsumer, consumer), metricQueueSize, int64(n))
+	}
 }
