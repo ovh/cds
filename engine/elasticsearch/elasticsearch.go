@@ -111,6 +111,10 @@ func (s *Service) Serve(c context.Context) error {
 		}
 	}
 
+	if len(s.eventsIndexesToPurge()) > 0 {
+		s.GoRoutines.Run(ctx, "service.elasticsearch-purge-events", s.purgeEventsLoop)
+	}
+
 	//Start the http server
 	log.Info(ctx, "ElasticSearch> Starting HTTP Server on port %d", s.Cfg.HTTP.Port)
 	if err := server.ListenAndServe(); err != nil {
