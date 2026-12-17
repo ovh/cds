@@ -13,7 +13,10 @@ import (
 	"github.com/ovh/cds/engine/api/test/assets"
 	"github.com/ovh/cds/engine/api/workflow_v2"
 	"github.com/ovh/cds/sdk"
+	"github.com/ovh/cds/sdk/telemetry"
 	"github.com/stretchr/testify/require"
+	"go.opencensus.io/stats/view"
+	"go.opencensus.io/tag"
 	"go.uber.org/mock/gomock"
 )
 
@@ -71,6 +74,25 @@ func TestWorkflowNotificationsBuildStatus(t *testing.T) {
 		}
 	}
 
+	require.NoError(t, InitMetrics(ctx))
+	v := telemetry.NewViewCount("cds/events_v2/build_statuses", metricBuildStatuses, []tag.Key{telemetry.MustNewKey(tagEventType), telemetry.MustNewKey(tagResult)})
+	require.NoError(t, view.Register(v))
+	defer view.Unregister(v)
+	buildStatusesSent := func(eventType sdk.EventType) int64 {
+		rows, err := view.RetrieveData(v.Name)
+		require.NoError(t, err)
+		for _, r := range rows {
+			tags := map[string]string{}
+			for _, tg := range r.Tags {
+				tags[tg.Key.Name()] = tg.Value
+			}
+			if tags[tagEventType] == string(eventType) && tags[tagResult] == "sent" {
+				return r.Data.(*view.CountData).Value
+			}
+		}
+		return 0
+	}
+
 	// A run blocked by its concurrency is in progress for the VCS
 	require.NoError(t, workflowNotifications(ctx, db.DbMap, cache, newEvent(sdk.EventRunBuilding, sdk.V2WorkflowRunStatusBlocked), "http://ui"))
 	// A restart resets the status left by the previous attempt
@@ -83,6 +105,11 @@ func TestWorkflowNotificationsBuildStatus(t *testing.T) {
 	require.Equal(t, sdk.StatusBuilding, sent[0].Status)
 	require.Equal(t, sdk.StatusBuilding, sent[1].Status)
 	require.Equal(t, sdk.StatusFail, sent[2].Status)
+
+	require.EqualValues(t, 1, buildStatusesSent(sdk.EventRunBuilding))
+	require.EqualValues(t, 1, buildStatusesSent(sdk.EventRunRestart))
+	require.EqualValues(t, 1, buildStatusesSent(sdk.EventRunEnded))
+	require.Zero(t, buildStatusesSent(sdk.EventRunUpdated))
 }
 
 func TestWorkflowEventInterpolateAndTemplating(t *testing.T) {
