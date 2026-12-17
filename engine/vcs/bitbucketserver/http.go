@@ -143,6 +143,9 @@ func (b *bitbucketClient) do(ctx context.Context, method, api, path string, para
 	case 400:
 		return sdk.NewErrorFrom(sdk.WithStack(sdk.ErrWrongRequest), "bitbucket: %s %s returned 400: %s", req.Method, req.URL.String(), truncateBody(body))
 	}
+	if resp.StatusCode >= 500 {
+		return sdk.WithStack(fmt.Errorf("bitbucket: %s %s returned %d: %s", req.Method, req.URL.String(), resp.StatusCode, truncateBody(body)))
+	}
 
 	if method != "GET" {
 		if err := b.consumer.cache.Delete(cacheKey); err != nil {

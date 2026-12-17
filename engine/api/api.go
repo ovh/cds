@@ -265,6 +265,7 @@ type Configuration struct {
 		JobResourceUndersizedMemoryPercent   int64  `toml:"jobResourceUndersizedMemoryPercent" comment:"A job whose memory peak reaches this percentage of its memory is undersized" json:"jobResourceUndersizedMemoryPercent" default:"90"`
 		JobResourceUndersizedPressurePercent int64  `toml:"jobResourceUndersizedPressurePercent" comment:"A job stalled on memory for this percentage of its duration is undersized" json:"jobResourceUndersizedPressurePercent" default:"10"`
 		QueueOverviewEnabled                 bool   `toml:"queueOverviewEnabled" comment:"Show every user the overview of the queue of the regions they can see, whatever the project: jobs per status and capacity per region and model type. Administrators always see it" json:"queueOverviewEnabled" default:"false"`
+		EventsElasticsearchQueueMax          int64  `toml:"eventsElasticsearchQueueMax" comment:"Number of events waiting to be indexed in OpenSearch past which new events are not indexed, so that an OpenSearch outage does not fill redis. 0 removes the limit" json:"eventsElasticsearchQueueMax" default:"100000"`
 	} `toml:"workflowv2" comment:"######################\n 'Workflow V2' global configuration \n######################" json:"workflowv2"`
 	Entity struct {
 		RoutineDelay      int64  `toml:"routineDelay" comment:"Delay in minutes between to run of entities purge" json:"routineDelay" default:"15"`
@@ -959,8 +960,14 @@ func (a *API) Serve(ctx context.Context) error {
 	})
 
 	a.GoRoutines.RunWithRestart(ctx, "event_v2.dequeue", func(ctx context.Context) {
-		event_v2.Dequeue(ctx, a.mustDB(), a.Cache, a.GoRoutines, a.Config.URL.UI)
+		event_v2.Dequeue(ctx, a.Cache, a.Config.WorkflowV2.EventsElasticsearchQueueMax)
 	})
+	for _, consumer := range event_v2.Consumers {
+		consumer := consumer
+		a.GoRoutines.RunWithRestart(ctx, "event_v2.consume."+consumer, func(ctx context.Context) {
+			event_v2.Consume(ctx, a.mustDB(), a.Cache, consumer, a.Config.URL.UI)
+		})
+	}
 
 	a.GoRoutines.RunWithRestart(ctx, "event_v2.flushRunJobStepUpdates", func(ctx context.Context) {
 		event_v2.FlushRunJobStepUpdates(ctx, a.Cache)

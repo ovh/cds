@@ -3,7 +3,9 @@ package event_v2
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"testing"
+	"time"
 
 	"github.com/ovh/cds/engine/api/bootstrap"
 	"github.com/ovh/cds/engine/api/repositoriesmanager"
@@ -110,6 +112,98 @@ func TestWorkflowNotificationsBuildStatus(t *testing.T) {
 	require.EqualValues(t, 1, buildStatusesSent(sdk.EventRunRestart))
 	require.EqualValues(t, 1, buildStatusesSent(sdk.EventRunEnded))
 	require.Zero(t, buildStatusesSent(sdk.EventRunUpdated))
+}
+
+func TestWorkflowNotificationsBuildStatusRetry(t *testing.T) {
+	db, cache := test.SetupPG(t, bootstrap.InitiliazeDB)
+	ctx := context.TODO()
+
+	proj := assets.InsertTestProject(t, db, cache, sdk.RandomString(10), sdk.RandomString(10))
+	_ = assets.InsertTestVCSProject(t, db, proj.ID, "github", "github")
+
+	s, _ := assets.InsertService(t, db, t.Name()+"_VCS", sdk.TypeVCS)
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+	servicesClients := mock_services.NewMockClient(ctrl)
+	services.NewClient = func(_ []sdk.Service) services.Client {
+		return servicesClients
+	}
+	t.Cleanup(func() {
+		_ = services.Delete(db, s)
+		services.NewClient = services.NewDefaultClient
+	})
+
+	payload, err := json.Marshal(sdk.EventWorkflowRunPayload{
+		WorkflowName: "myWorkflow",
+		Status:       sdk.V2WorkflowRunStatus("Success"),
+		Contexts: sdk.EventWorkflowRunPayloadContexts{
+			Git: sdk.GitContext{Server: "github", Repository: "my/repo", Sha: "abcdef"},
+		},
+	})
+	require.NoError(t, err)
+	event := sdk.FullEventV2{Type: sdk.EventRunEnded, Payload: payload, ProjectKey: proj.Key, VCSName: "github", Repository: "my/repo"}
+
+	// A VCS service failing for a moment gets the status again
+	gomock.InOrder(
+		servicesClients.EXPECT().DoJSONRequest(gomock.Any(), "POST", "/vcs/github/status", gomock.Any(), gomock.Any(), gomock.Any()).
+			Return(nil, 502, sdk.WithStack(fmt.Errorf("bad gateway"))),
+		servicesClients.EXPECT().DoJSONRequest(gomock.Any(), "POST", "/vcs/github/status", gomock.Any(), gomock.Any(), gomock.Any()).
+			Return(nil, 200, nil),
+	)
+	require.NoError(t, workflowNotifications(ctx, db.DbMap, cache, event, "http://ui"))
+
+	// A refusal is not sent again
+	servicesClients.EXPECT().DoJSONRequest(gomock.Any(), "POST", "/vcs/github/status", gomock.Any(), gomock.Any(), gomock.Any()).
+		Return(nil, 403, sdk.WithStack(sdk.ErrForbidden)).Times(1)
+	require.Error(t, workflowNotifications(ctx, db.DbMap, cache, event, "http://ui"))
+}
+
+// Each consumer gets the events it handles, and only those
+func TestDispatch(t *testing.T) {
+	_, store := test.SetupPG(t, bootstrap.InitiliazeDB)
+	ctx := context.TODO()
+	for _, c := range Consumers {
+		require.NoError(t, store.Delete(eventQueue+":"+c))
+	}
+	queued := func(consumer string) []sdk.FullEventV2 {
+		var events []sdk.FullEventV2
+		for {
+			ctx, cancel := context.WithTimeout(context.TODO(), 200*time.Millisecond)
+			var e sdk.FullEventV2
+			err := store.DequeueWithContext(ctx, eventQueue+":"+consumer, 10*time.Millisecond, &e)
+			cancel()
+			if err != nil || e.Type == "" {
+				return events
+			}
+			events = append(events, e)
+		}
+	}
+
+	payload := json.RawMessage(`{"workflow_name":"myWorkflow"}`)
+	dispatch(ctx, store, sdk.FullEventV2{Type: sdk.EventRunEnded, ProjectKey: "PROJ", Payload: payload}, 0)
+	dispatch(ctx, store, sdk.FullEventV2{Type: sdk.EventRunJobStepUpdated, ProjectKey: "PROJ", Payload: payload}, 0)
+	dispatch(ctx, store, sdk.FullEventV2{Type: sdk.EventUserCreated, Payload: payload}, 0)
+
+	workflow := queued(ConsumerWorkflowNotifications)
+	require.Len(t, workflow, 1)
+	require.Equal(t, sdk.EventRunEnded, workflow[0].Type)
+	require.JSONEq(t, string(payload), string(workflow[0].Payload))
+
+	require.Len(t, queued(ConsumerWebsockets), 3)
+	require.Len(t, queued(ConsumerProjectNotifications), 2)
+
+	// Step progress is not indexed, and the payload never is
+	indexed := queued(ConsumerElasticsearch)
+	require.Len(t, indexed, 2)
+	require.Equal(t, sdk.EventRunEnded, indexed[0].Type)
+	require.Equal(t, sdk.EventUserCreated, indexed[1].Type)
+	require.Equal(t, "null", string(indexed[0].Payload))
+
+	// Past the limit, events are no longer indexed, and only that
+	dispatch(ctx, store, sdk.FullEventV2{Type: sdk.EventUserCreated}, 1)
+	dispatch(ctx, store, sdk.FullEventV2{Type: sdk.EventUserCreated}, 1)
+	require.Len(t, queued(ConsumerElasticsearch), 1)
+	require.Len(t, queued(ConsumerWebsockets), 2)
 }
 
 func TestWorkflowEventInterpolateAndTemplating(t *testing.T) {

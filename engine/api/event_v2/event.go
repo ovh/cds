@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"regexp"
-	"sync"
 	"text/template"
 	"time"
 
@@ -32,7 +31,15 @@ const (
 	eventQueue      = "events_v2"
 	EventUIWS       = "event:ui"
 	EventHatcheryWS = "event:run:job"
+
+	ConsumerElasticsearch         = "elasticsearch"
+	ConsumerWebsockets            = "websockets"
+	ConsumerProjectNotifications  = "project_notifications"
+	ConsumerWorkflowNotifications = "workflow_notifications"
 )
+
+// Consumers each read their own queue, so that a slow one only delays its own events.
+var Consumers = []string{ConsumerElasticsearch, ConsumerWebsockets, ConsumerProjectNotifications, ConsumerWorkflowNotifications}
 
 var httpClient = cdsclient.NewHTTPClient(10*time.Second, false)
 
@@ -44,8 +51,10 @@ func publish(ctx context.Context, store cache.Store, event interface{}) {
 	}
 }
 
-// Dequeue runs in a goroutine and dequeue event from cache
-func Dequeue(ctx context.Context, db *gorp.DbMap, store cache.Store, goroutines *sdk.GoRoutines, cdsUIURL string) {
+// Dequeue runs in a goroutine and hands each published event to the queue of every consumer it concerns.
+// maxElasticsearchQueue bounds what an OpenSearch outage piles up in redis, 0 for no bound: indexing is
+// the one consumer whose events can be dropped.
+func Dequeue(ctx context.Context, store cache.Store, maxElasticsearchQueue int64) {
 	for {
 		if err := ctx.Err(); err != nil {
 			ctx := sdk.ContextWithStacktrace(ctx, err)
@@ -53,66 +62,77 @@ func Dequeue(ctx context.Context, db *gorp.DbMap, store cache.Store, goroutines 
 			return
 		}
 		var event sdk.FullEventV2
-		if err := store.DequeueWithContext(ctx, eventQueue, 50*time.Millisecond, &event); err != nil {
+		// Only moves events between redis lists: a short tick keeps it far above what the consumers handle.
+		if err := store.DequeueWithContext(ctx, eventQueue, 10*time.Millisecond, &event); err != nil {
 			ctx := sdk.ContextWithStacktrace(ctx, err)
 			log.Error(ctx, "EventV2.DequeueEvent> store.DequeueWithContext err: %v", err)
+			continue
+		}
+		dispatch(ctx, store, event, maxElasticsearchQueue)
+	}
+}
+
+func dispatch(ctx context.Context, store cache.Store, event sdk.FullEventV2, maxElasticsearchQueue int64) {
+	enqueue := func(consumer string, e sdk.FullEventV2) {
+		if err := store.Enqueue(eventQueue+":"+consumer, e); err != nil {
+			log.Error(ctx, "EventV2.dispatch: %s: %v", consumer, err)
+		}
+	}
+	if event.ProjectKey != "" && (event.Type == sdk.EventRunEnded || event.Type == sdk.EventRunBuilding || event.Type == sdk.EventRunRestart) {
+		enqueue(ConsumerWorkflowNotifications, event)
+	}
+	enqueue(ConsumerWebsockets, event)
+	if event.ProjectKey != "" {
+		enqueue(ConsumerProjectNotifications, event)
+	}
+	if !isProgressOnly(event) {
+		full := false
+		if maxElasticsearchQueue > 0 {
+			n, err := store.QueueLen(eventQueue + ":" + ConsumerElasticsearch)
+			full = err == nil && int64(n) >= maxElasticsearchQueue
+		}
+		if full {
+			telemetry.Record(telemetry.ContextWithTag(ctx, tagConsumer, ConsumerElasticsearch), metricDropped, 1)
+		} else {
+			event.Payload = nil
+			enqueue(ConsumerElasticsearch, event)
+		}
+	}
+}
+
+// Consume runs in a goroutine and hands the events of the queue of a consumer to it, one at a time.
+func Consume(ctx context.Context, db *gorp.DbMap, store cache.Store, consumer string, cdsUIURL string) {
+	ctx = telemetry.ContextWithTag(ctx, tagConsumer, consumer)
+	for {
+		if err := ctx.Err(); err != nil {
+			ctx := sdk.ContextWithStacktrace(ctx, err)
+			log.Error(ctx, "EventV2.Consume> %s exiting: %v", consumer, err)
+			return
+		}
+		var event sdk.FullEventV2
+		if err := store.DequeueWithContext(ctx, eventQueue+":"+consumer, 50*time.Millisecond, &event); err != nil {
+			ctx := sdk.ContextWithStacktrace(ctx, err)
+			log.Error(ctx, "EventV2.Consume> %s: store.DequeueWithContext err: %v", consumer, err)
 			continue
 		}
 		if !event.Timestamp.IsZero() {
 			telemetry.RecordFloat64(ctx, metricEventAge, time.Since(event.Timestamp).Seconds())
 		}
 
-		wg := sync.WaitGroup{}
-
-		// Push to elasticsearch
-		wg.Add(1)
-		goroutines.Exec(ctx, "event.pushToElasticSearch", func(ctx context.Context) {
-			defer wg.Done()
-			defer func(start time.Time) {
-				telemetry.RecordFloat64(telemetry.ContextWithTag(ctx, tagConsumer, "elasticsearch"), metricConsumerDuration, time.Since(start).Seconds())
-			}(time.Now())
+		start := time.Now()
+		switch consumer {
+		case ConsumerElasticsearch:
 			if err := pushToElasticSearch(ctx, db, event); err != nil {
 				log.Error(ctx, "EventV2.pushToElasticSearch: %v", err)
 			}
-		})
-
-		// Create audit
-		wg.Add(1)
-		goroutines.Exec(ctx, "event.audit", func(_ context.Context) {
-			defer wg.Done()
-			// TODO Audit
-		})
-
-		// Push to websockets channels
-		wg.Add(1)
-		goroutines.Exec(ctx, "event.websockets", func(ctx context.Context) {
-			defer wg.Done()
-			defer func(start time.Time) {
-				telemetry.RecordFloat64(telemetry.ContextWithTag(ctx, tagConsumer, "websockets"), metricConsumerDuration, time.Since(start).Seconds())
-			}(time.Now())
+		case ConsumerWebsockets:
 			pushToWebsockets(ctx, store, event)
-		})
-
-		// Project notifications
-		wg.Add(1)
-		goroutines.Exec(ctx, "event.notifications", func(ctx context.Context) {
-			defer wg.Done()
-			defer func(start time.Time) {
-				telemetry.RecordFloat64(telemetry.ContextWithTag(ctx, tagConsumer, "project_notifications"), metricConsumerDuration, time.Since(start).Seconds())
-			}(time.Now())
+		case ConsumerProjectNotifications:
 			if err := pushNotifications(ctx, db, event); err != nil {
 				log.Error(ctx, "EventV2.pushNotifications: %v", err)
 			}
-		})
-
-		// Workflow notifications
-		wg.Add(1)
-		goroutines.Exec(ctx, "event.workflow.notifications", func(ctx context.Context) {
-			defer wg.Done()
-			defer func(start time.Time) {
-				telemetry.RecordFloat64(telemetry.ContextWithTag(ctx, tagConsumer, "workflow_notifications"), metricConsumerDuration, time.Since(start).Seconds())
-			}(time.Now())
-			ctx = context.WithValue(ctx, cdslog.Project, event.ProjectKey)
+		case ConsumerWorkflowNotifications:
+			ctx := context.WithValue(ctx, cdslog.Project, event.ProjectKey)
 			ctx = context.WithValue(ctx, cdslog.VCSServer, event.VCSName)
 			ctx = context.WithValue(ctx, cdslog.Repository, event.Repository)
 			ctx = context.WithValue(ctx, cdslog.Workflow, event.Workflow)
@@ -121,9 +141,8 @@ func Dequeue(ctx context.Context, db *gorp.DbMap, store cache.Store, goroutines 
 				ctx := log.ContextWithStackTrace(ctx, err)
 				log.Error(ctx, "EventV2.workflowNotifications: %v", err)
 			}
-		})
-
-		wg.Wait()
+		}
+		telemetry.RecordFloat64(ctx, metricConsumerDuration, time.Since(start).Seconds())
 	}
 }
 
@@ -192,7 +211,20 @@ func workflowNotifications(ctx context.Context, db *gorp.DbMap, store cache.Stor
 	}
 
 	log.Info(ctx, "send build status on repo %s for ref %s on commit %s", run.Contexts.Git.Repository, run.Contexts.Git.Ref, run.Contexts.Git.Sha)
-	if err := vcsClient.SetStatus(ctx, buildStatus); err != nil {
+	err = vcsClient.SetStatus(ctx, buildStatus)
+	// A VCS server failing for a moment must not leave the commit without its status; a refusal would only be refused again.
+	for _, delay := range []time.Duration{time.Second, 5 * time.Second} {
+		if err == nil || sdk.ExtractHTTPError(err).Status < http.StatusInternalServerError {
+			break
+		}
+		log.Warn(ctx, "unable to send the build status, retrying in %s: %v", delay, err)
+		select {
+		case <-ctx.Done():
+		case <-time.After(delay):
+		}
+		err = vcsClient.SetStatus(ctx, buildStatus)
+	}
+	if err != nil {
 		telemetry.Record(telemetry.ContextWithTag(ctx, tagEventType, event.Type, tagResult, "error"), metricBuildStatuses, 1)
 		return sdk.WrapError(err, "can't send the build status for %v/%v", event.ProjectKey, event.VCSName)
 	}
