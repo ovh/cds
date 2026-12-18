@@ -35,6 +35,7 @@ type ESClient interface {
 	Ping(ctx context.Context) error
 	IndexDocWithoutType(ctx context.Context, index, id string, body interface{}) (*opensearchapi.DocumentCreateResp, error)
 	IndexDocWithExternalVersion(ctx context.Context, index, id string, version int64, body interface{}) (*opensearchapi.DocumentCreateResp, error)
+	DeleteByQuery(ctx context.Context, index string, query *osquery.SearchRequest, maxDocs, requestsPerSecond int) (string, error)
 }
 
 // errVersionConflict is returned when the stored document has a higher version than the one sent.
@@ -155,6 +156,31 @@ func (c *esClient) SearchDoc(ctx context.Context, index string, query *osquery.S
 	})
 }
 
+// DeleteByQuery starts the deletion of at most maxDocs documents matching the query, throttled to
+// requestsPerSecond, without waiting for it, and returns the id of the task running it.
+func (c *esClient) DeleteByQuery(ctx context.Context, index string, query *osquery.SearchRequest, maxDocs, requestsPerSecond int) (string, error) {
+	var body bytes.Buffer
+	if err := json.NewEncoder(&body).Encode(query.Map()); err != nil {
+		return "", sdk.WrapError(err, "unable to prepare delete by query body")
+	}
+
+	waitForCompletion := false
+	resp, err := c.client.Document.DeleteByQuery(ctx, opensearchapi.DocumentDeleteByQueryReq{
+		Indices: []string{index},
+		Body:    &body,
+		Params: opensearchapi.DocumentDeleteByQueryParams{
+			Conflicts:         "proceed",
+			WaitForCompletion: &waitForCompletion,
+			MaxDocs:           &maxDocs,
+			RequestsPerSecond: &requestsPerSecond,
+		},
+	})
+	if err != nil {
+		return "", sdk.WrapError(err, "unable to delete by query on index %s", index)
+	}
+	return resp.Task, nil
+}
+
 func (c *esClient) Ping(ctx context.Context) error {
 	_, err := c.client.Ping(ctx, &opensearchapi.PingReq{Params: opensearchapi.PingParams{}})
 	return err
@@ -168,13 +194,17 @@ type Configuration struct {
 	HTTP          service.HTTPRouterConfiguration `toml:"http" comment:"######################\n CDS Elasticsearch HTTP Configuration \n######################" json:"http"`
 	URL           string                          `default:"http://localhost:8088" json:"url"`
 	ElasticSearch struct {
-		URL             string `toml:"url" json:"url"`
-		Username        string `toml:"username" json:"username"`
-		Password        string `toml:"password" json:"-"`
-		IndexEventsV2   string `toml:"indexEventsV2" commented:"true" comment:"index to store CDS events v2" json:"indexEventsV2"`
-		IndexEvents     string `toml:"indexEvents" commented:"true" comment:"index to store CDS events" json:"indexEvents"`
-		IndexMetrics    string `toml:"indexMetrics" commented:"true" comment:"index to store CDS metrics" json:"indexMetrics"`
-		IndexJobSummary string `toml:"indexJobSummary" commented:"true" comment:"index to store CDS jobs summaries" json:"indexJobSummary"`
+		URL                string `toml:"url" json:"url"`
+		Username           string `toml:"username" json:"username"`
+		Password           string `toml:"password" json:"-"`
+		IndexEventsV2      string `toml:"indexEventsV2" commented:"true" comment:"index to store CDS events v2" json:"indexEventsV2"`
+		EventsV2Retention  int    `toml:"eventsV2Retention" commented:"true" comment:"number of days of events kept in indexEventsV2, 0 or unset keeps 1095 days (3 years), a negative value disables the purge" json:"eventsV2Retention"`
+		IndexEvents        string `toml:"indexEvents" commented:"true" comment:"index to store CDS events" json:"indexEvents"`
+		EventsRetention    int    `toml:"eventsRetention" commented:"true" comment:"number of days of events kept in indexEvents, 0 or unset keeps 1095 days (3 years), a negative value disables the purge" json:"eventsRetention"`
+		PurgeMaxDocs       int    `toml:"purgeMaxDocs" commented:"true" comment:"maximum number of events deleted per index and per daily purge, 0 or unset means 1000000" json:"purgeMaxDocs"`
+		PurgeDocsPerSecond int    `toml:"purgeDocsPerSecond" commented:"true" comment:"throttle of each delete in events per second, 0 or unset means 200. Keep purgeMaxDocs / purgeDocsPerSecond under 24h so a purge is over before the next one" json:"purgeDocsPerSecond"`
+		IndexMetrics       string `toml:"indexMetrics" commented:"true" comment:"index to store CDS metrics" json:"indexMetrics"`
+		IndexJobSummary    string `toml:"indexJobSummary" commented:"true" comment:"index to store CDS jobs summaries" json:"indexJobSummary"`
 	} `toml:"elasticsearch" comment:"######################\n CDS ElasticSearch Settings \nSupport for elasticsearch 5.6\n######################" json:"elasticsearch"`
 	EventBus struct {
 		JobSummaryKafka event.KafkaConsumerConfig `toml:"jobSummaryKafka" json:"jobSummaryKafka" commented:"true" mapstructure:"jobSummaryKafka"`
