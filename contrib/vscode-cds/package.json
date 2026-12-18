@@ -101,6 +101,45 @@
         "command": "vscode-cds.loadMoreRuns",
         "title": "Load More Runs",
         "category": "CDS"
+      },
+      {
+        "command": "vscode-cds.expandRun",
+        "title": "Expand Run",
+        "category": "CDS"
+      },
+      {
+        "command": "vscode-cds.expandJob",
+        "title": "Expand Job",
+        "category": "CDS"
+      },
+      {
+        "command": "vscode-cds.showStepLogs",
+        "title": "Show Step Logs",
+        "category": "CDS",
+        "icon": "$(output)"
+      },
+      {
+        "command": "vscode-cds.rerunJob",
+        "title": "Rerun Job",
+        "category": "CDS",
+        "icon": "$(debug-restart)"
+      },
+      {
+        "command": "vscode-cds.openResult",
+        "title": "Open Result",
+        "category": "CDS"
+      },
+      {
+        "command": "vscode-cds.previewResult",
+        "title": "Preview Result",
+        "category": "CDS",
+        "icon": "$(open-preview)"
+      },
+      {
+        "command": "vscode-cds.downloadResult",
+        "title": "Download Result",
+        "category": "CDS",
+        "icon": "$(cloud-download)"
       }
     ],
     "configuration": {
@@ -165,6 +204,36 @@
           "command": "vscode-cds.refreshRuns",
           "when": "view == vscode-cds-workflows && viewItem == cdsWorkflow",
           "group": "inline@4"
+        },
+        {
+          "command": "vscode-cds.rerunJob",
+          "when": "view == vscode-cds-workflows && viewItem == cdsJobDone",
+          "group": "inline@1"
+        },
+        {
+          "command": "vscode-cds.rerunJob",
+          "when": "view == vscode-cds-workflows && viewItem == cdsJobDone",
+          "group": "1_rerun@1"
+        },
+        {
+          "command": "vscode-cds.previewResult",
+          "when": "view == vscode-cds-workflows && viewItem =~ /^cdsResult(File)?$/",
+          "group": "inline@1"
+        },
+        {
+          "command": "vscode-cds.downloadResult",
+          "when": "view == vscode-cds-workflows && viewItem == cdsResultFile",
+          "group": "inline@2"
+        },
+        {
+          "command": "vscode-cds.previewResult",
+          "when": "view == vscode-cds-workflows && viewItem =~ /^cdsResult(File)?$/",
+          "group": "1_result@1"
+        },
+        {
+          "command": "vscode-cds.downloadResult",
+          "when": "view == vscode-cds-workflows && viewItem == cdsResultFile",
+          "group": "1_result@2"
         }
       ],
       "commandPalette": [
@@ -190,6 +259,34 @@
         },
         {
           "command": "vscode-cds.loadMoreRuns",
+          "when": "false"
+        },
+        {
+          "command": "vscode-cds.expandRun",
+          "when": "false"
+        },
+        {
+          "command": "vscode-cds.expandJob",
+          "when": "false"
+        },
+        {
+          "command": "vscode-cds.showStepLogs",
+          "when": "false"
+        },
+        {
+          "command": "vscode-cds.rerunJob",
+          "when": "false"
+        },
+        {
+          "command": "vscode-cds.openResult",
+          "when": "false"
+        },
+        {
+          "command": "vscode-cds.previewResult",
+          "when": "false"
+        },
+        {
+          "command": "vscode-cds.downloadResult",
           "when": "false"
         }
       ]
