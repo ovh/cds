@@ -11,6 +11,15 @@ import (
 	"github.com/rockbears/log"
 )
 
+// changesetBranchTo returns the branch the changeset is compared to.
+// A merged pull request already runs on its target branch: comparing it to itself is empty.
+func changesetBranchTo(extract sdk.HookRepositoryEventExtractData) string {
+	if extract.PullRequestRefTo == extract.Ref {
+		return ""
+	}
+	return extract.PullRequestRefTo
+}
+
 func (s *Service) triggerGetGitInfo(ctx context.Context, hre *sdk.HookRepositoryEvent) error {
 	ctx, next := telemetry.Span(ctx, "s.triggerGetGitInfo")
 	defer next()
@@ -54,7 +63,7 @@ func (s *Service) triggerGetGitInfo(ctx context.Context, hre *sdk.HookRepository
 					GetSemver:             true,
 					GetCommitMessage:      true,
 					ChangesetsCommitSince: hre.ExtractData.CommitFrom,
-					ChangesetsBranchTo:    hre.ExtractData.PullRequestRefTo,
+					ChangesetsBranchTo:    changesetBranchTo(hre.ExtractData),
 				})
 				if err != nil {
 					return err
