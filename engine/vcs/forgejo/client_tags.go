@@ -3,7 +3,9 @@ package forgejo
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"net/url"
+	"strings"
 
 	"github.com/ovh/cds/sdk"
 )
@@ -72,46 +74,36 @@ func (c *forgejoClient) Tag(ctx context.Context, fullname string, tagName string
 		vcsTag.Hash = tag.Commit.SHA
 	}
 
-	// Step 2: Try to get the annotated tag object via git/tags/{sha} for signature info
+	// Step 2: the annotated tag object carries the tagger and the tag signature
 	var annotated AnnotatedTag
 	gitTagPath := fmt.Sprintf("/repos/%s/%s/git/tags/%s", owner, repo, url.PathEscape(tag.ID))
-	if resp, err := c.client.get(ctx, gitTagPath, &annotated); err == nil {
-		// Annotated tag found
-		if annotated.Tagger != nil {
-			vcsTag.Tagger = sdk.VCSAuthor{
-				Name:        annotated.Tagger.Name,
-				Email:       annotated.Tagger.Email,
-				DisplayName: annotated.Tagger.Name,
-			}
+	resp, err := c.client.get(ctx, gitTagPath, &annotated)
+	if err != nil {
+		// A lightweight tag has no tag object (Forgejo answers 400): it is unsigned
+		if resp != nil && (resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusNotFound) {
+			return vcsTag, nil
 		}
-		if annotated.Message != "" {
-			vcsTag.Message = annotated.Message
-		}
-		if annotated.Object != nil {
-			vcsTag.Hash = annotated.Object.SHA
-		}
-		if annotated.Verification != nil {
-			vcsTag.Signature = annotated.Verification.Signature
-			vcsTag.Verified = annotated.Verification.Verified
-			vcsTag.VerificationReason = annotated.Verification.Reason
-		}
-		return vcsTag, nil
-	} else if resp != nil && resp.StatusCode == 404 {
-		// Lightweight tag: no annotated tag object, get signature from the commit
-		commitHash := vcsTag.Hash
-		if commitHash == "" {
-			commitHash = tag.ID
-		}
-		commit, err := c.Commit(ctx, fullname, commitHash)
-		if err != nil {
-			return sdk.VCSTag{}, fmt.Errorf("unable to get commit %s for tag %s: %w", commitHash, tagName, err)
-		}
-		vcsTag.Signature = commit.Signature
-		vcsTag.Verified = commit.Verified
-		vcsTag.VerificationReason = commit.VerificationReason
-		return vcsTag, nil
-	} else {
-		// Unexpected error on git/tags, return tag without signature
-		return vcsTag, nil
+		return sdk.VCSTag{}, err
 	}
+
+	if annotated.Tagger != nil {
+		vcsTag.Tagger = sdk.VCSAuthor{
+			Name:        annotated.Tagger.Name,
+			Email:       annotated.Tagger.Email,
+			DisplayName: annotated.Tagger.Name,
+		}
+	}
+	if annotated.Message != "" {
+		vcsTag.Message = annotated.Message
+	}
+	if annotated.Object != nil {
+		vcsTag.Hash = annotated.Object.SHA
+	}
+	// Forgejo reports the commit verification for an unsigned tag: only keep the tag's own signature
+	if v := annotated.Verification; v != nil && strings.HasPrefix(v.Payload, "object ") {
+		vcsTag.Signature = v.Signature
+		vcsTag.Verified = v.Verified
+		vcsTag.VerificationReason = v.Reason
+	}
+	return vcsTag, nil
 }

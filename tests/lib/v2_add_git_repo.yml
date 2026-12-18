@@ -7,6 +7,8 @@ input:
   git_repo: ""
   git_user: ""
   git_password: ""
+  # Account of the project VCS when it does not own the repo
+  git_collaborator: ""
 
 steps:
   # Delete the repo in forgejo if exists
@@ -36,6 +38,23 @@ steps:
       }
     assertions:
     - result.statuscode ShouldEqual 201
+
+  # Give the account of the project VCS write access, so that CDS reads the repo and its jobs push to it
+  - type: http
+    method: PUT
+    url: "{{.input.git_host}}/api/v1/repos/{{.input.git_user}}/{{.input.git_repo}}/collaborators/{{.input.git_collaborator}}"
+    basic_auth_user: "{{.input.git_user}}"
+    basic_auth_password: "{{.input.git_password}}"
+    headers:
+      Content-Type: application/json
+    body: >
+      {
+        "permission": "write"
+      }
+    skip:
+    - input.git_collaborator ShouldNotBeEmpty
+    assertions:
+    - result.statuscode ShouldEqual 204
 
   # Setup CDS project repositories
   - script: >

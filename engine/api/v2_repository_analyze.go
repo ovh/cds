@@ -1383,62 +1383,24 @@ func findCommitter(ctx context.Context, cache cache.Store, db *gorp.DbMap, ref, 
 		}, "", "", nil
 	}
 
-	// GPG can be owned by a VCS user or linked to a VCS in CDS configuration
-	// In both case, we will need to retrieve the commit/tag to retrieve the real committer username
-
-	//   Check if key is owner by Public VCS ( CDS Configuration )
+	// Any other key than the VCS one is a project key: it identifies the VCS account using it
 	publicKeyFound := false
-	publicKeys, has := vcsPublicKeys[vcsProjectWithSecret.Name]
-	if has {
-		for _, k := range publicKeys {
-			if signKeyID == k.ID {
-				log.Info(ctx, "GPGKey is owned by %s", vcsProjectWithSecret.Name)
-				publicKeyFound = true
-				break
-			}
+	for _, k := range vcsPublicKeys[vcsProjectWithSecret.Name] {
+		if signKeyID == k.ID {
+			publicKeyFound = true
+			break
 		}
 	}
-
-	// 		Check if GPGKey is owned by a VCS User
-	var possibleVCSGPGUSers []sdk.VCSUserGPGKey
 	if !publicKeyFound {
-		k, _ := project.LoadKeyByLongKeyID(ctx, db, signKeyID)
-		if k == nil {
-			// The key is not known from CDS. Let's raise an error
-			return nil, sdk.RepositoryAnalysisStatusError, fmt.Sprintf("signing key %s is not registered in CDS: add it to your CDS user profile", signKeyID), nil
-		}
-
-		projWhoOwnTheKey, err := project.LoadByID(db, k.ProjectID)
-		if err != nil {
-			return nil, sdk.RepositoryAnalysisStatusError, "", err
-		}
-
-		allvcs, err := vcs.LoadAllVCSByProject(ctx, db, projWhoOwnTheKey.Key, gorpmapper.GetAllOptions.WithDecryption)
-		if err != nil {
-			return nil, sdk.RepositoryAnalysisStatusError, "", err
-		}
-
-		var selectedVCS []sdk.VCSProject
-		for _, v := range allvcs {
-			v.Auth.Token = "" // we are sure we don't need this
-
-			log.Debug(ctx, "%s = %s", v.Auth.GPGKeyName, k.Name)
-			if v.Auth.GPGKeyName == k.Name {
-				selectedVCS = append(selectedVCS, v)
-			}
-		}
-
-		for _, vcs := range selectedVCS {
-			possibleVCSGPGUSers = append(possibleVCSGPGUSers, sdk.VCSUserGPGKey{
-				ProjectKey:     projWhoOwnTheKey.Key,
-				VCSProjectName: vcs.Name,
-				Username:       vcs.Auth.Username,
-				KeyName:        vcs.Auth.GPGKeyName,
-				KeyID:          k.LongKeyID,
-				PublicKey:      k.Public,
-			})
-		}
+		return projectKeyInitiator(ctx, db, signKeyID, vcsProjectWithSecret)
 	}
+
+	// The VCS key signs commits made from its web interface, attributed to the user it reports on the
+	// commit; a tag has no such user.
+	if hasTagSignature(ref, vcsProjectWithSecret.Type) {
+		return nil, sdk.RepositoryAnalysisStatusError, fmt.Sprintf("tag %s is signed with the key of %s itself: sign it with a GPG key registered on your %s account", strings.TrimPrefix(ref, sdk.GitRefTagPrefix), vcsProjectWithSecret.Name, vcsProjectWithSecret.Name), nil
+	}
+	log.Info(ctx, "GPGKey is owned by %s", vcsProjectWithSecret.Name)
 
 	client, err := repositoriesmanager.AuthorizedClient(ctx, db, cache, projKey, vcsProjectWithSecret.Name)
 	if err != nil {
@@ -1471,9 +1433,6 @@ func findCommitter(ctx context.Context, cache cache.Store, db *gorp.DbMap, ref, 
 		if committer == "" {
 			return nil, sdk.RepositoryAnalysisStatusError, fmt.Sprintf("committer %s <%s> is not recognized by %s: set the email of your %s account in your git config", commit.Committer.Name, commit.Committer.Email, vcsProjectWithSecret.Name, vcsProjectWithSecret.Name), nil
 		}
-		if initiator := vcsAccountInitiator(possibleVCSGPGUSers, vcsProjectWithSecret.Name, committer); initiator != nil {
-			return initiator, "", "", nil
-		}
 
 		// The committer must be linked to a CDS user: a username match is not proof of identity
 		userLink, err := link.LoadUserLinkByTypeAndExternalID(ctx, db, string(sdk.ConsumerBitbucketServer), committer)
@@ -1488,22 +1447,11 @@ func findCommitter(ctx context.Context, cache cache.Store, db *gorp.DbMap, ref, 
 			return nil, sdk.RepositoryAnalysisStatusError, "", err
 		}
 	case sdk.VCSTypeForgejo:
-		// tag sha are compatible with get commit
 		commit, err := client.Commit(ctx, repoName, sha)
 		if err != nil {
 			return nil, sdk.RepositoryAnalysisStatusError, "", err
 		}
-
-		// Is forgejo commit, the user is the author of the commit
-		if publicKeyFound {
-			committer = commit.Author.Slug
-		} else {
-			committer = commit.Committer.Slug
-		}
-
-		if initiator := vcsAccountInitiator(possibleVCSGPGUSers, vcsProjectWithSecret.Name, committer); initiator != nil {
-			return initiator, "", "", nil
-		}
+		committer = commit.Author.Slug
 
 		// The committer must be linked to a CDS user: a username match is not proof of identity
 		userLink, err := link.LoadUserLinkByTypeAndExternalID(ctx, db, string(sdk.ConsumerForgejo), committer)
@@ -1518,34 +1466,12 @@ func findCommitter(ctx context.Context, cache cache.Store, db *gorp.DbMap, ref, 
 			return nil, sdk.RepositoryAnalysisStatusError, "", err
 		}
 	case sdk.VCSTypeGithub:
-		var committerID, committerName string
-		commitSha := sha
-
-		if strings.HasPrefix(ref, "refs/tags/") {
-			tagName := strings.TrimPrefix(ref, sdk.GitRefTagPrefix)
-			tag, err := client.Tag(ctx, repoName, tagName)
-			if err != nil {
-				return nil, sdk.RepositoryAnalysisStatusError, "", err
-			}
-			commitSha = tag.Hash
-		}
-		commit, err := client.Commit(ctx, repoName, commitSha)
+		commit, err := client.Commit(ctx, repoName, sha)
 		if err != nil {
 			return nil, sdk.RepositoryAnalysisStatusError, "", err
 		}
-
-		if publicKeyFound {
-			committerName = commit.Author.Name
-			committerID = commit.Author.ID
-		} else {
-			committerName = commit.Committer.Name
-			committerID = commit.Committer.ID
-		}
-
-		// The VCS account signing with its project key needs no CDS user, as for the other VCS types
-		if initiator := vcsAccountInitiator(possibleVCSGPGUSers, vcsProjectWithSecret.Name, committerName); initiator != nil {
-			return initiator, "", "", nil
-		}
+		committerName := commit.Author.Name
+		committerID := commit.Author.ID
 
 		if committerID == "" {
 			return nil, sdk.RepositoryAnalysisStatusError, fmt.Sprintf("unable to find commiter for commit %s", sha), nil
@@ -1588,11 +1514,6 @@ func findCommitter(ctx context.Context, cache cache.Store, db *gorp.DbMap, ref, 
 		}
 	}
 
-	// Try to match committer and possible vcs user
-	if initiator := vcsAccountInitiator(possibleVCSGPGUSers, vcsProjectWithSecret.Name, committer); initiator != nil {
-		return initiator, "", "", nil
-	}
-
 	// Then try to load a CDS user from the committer name
 	if cdsUser == nil { // Committer can be not nil in GitHub usescases
 		cdsUser, err = user.LoadByUsername(ctx, db, committer, user.LoadOptions.WithContacts)
@@ -1614,15 +1535,47 @@ func findCommitter(ctx context.Context, cache cache.Store, db *gorp.DbMap, ref, 
 	return nil, sdk.RepositoryAnalysisStatusError, fmt.Sprintf("committer %q does not match any CDS user", committer), nil
 }
 
-// vcsAccountInitiator returns the VCS account as initiator when the commit was signed with the key of a
-// VCS account configured on a project and that account is the committer, nil otherwise.
-func vcsAccountInitiator(possibleVCSGPGUsers []sdk.VCSUserGPGKey, vcsName, committer string) *sdk.V2Initiator {
-	for _, u := range possibleVCSGPGUsers {
-		if u.Username == committer {
-			return &sdk.V2Initiator{VCS: vcsName, VCSUsername: u.Username}
-		}
+// hasTagSignature tells whether the signature of ref is the tag's own one: GitHub and Forgejo report it,
+// the other VCS only report the signature of the tagged commit.
+func hasTagSignature(ref, vcsType string) bool {
+	return strings.HasPrefix(ref, sdk.GitRefTagPrefix) && (vcsType == sdk.VCSTypeGithub || vcsType == sdk.VCSTypeForgejo)
+}
+
+// projectKeyInitiator resolves a project key: only CDS holds it, so a verified signature comes from a CDS job
+// acting as the account of the project VCS using this key on the analyzed VCS server.
+func projectKeyInitiator(ctx context.Context, db gorp.SqlExecutor, signKeyID string, vcsServer sdk.VCSProject) (*sdk.V2Initiator, string, string, error) {
+	k, _ := project.LoadKeyByLongKeyID(ctx, db, signKeyID)
+	if k == nil {
+		return nil, sdk.RepositoryAnalysisStatusError, fmt.Sprintf("signing key %s is not registered in CDS: add it to your CDS user profile", signKeyID), nil
 	}
-	return nil
+	keyProject, err := project.LoadByID(db, k.ProjectID)
+	if err != nil {
+		return nil, sdk.RepositoryAnalysisStatusError, "", err
+	}
+	allvcs, err := vcs.LoadAllVCSByProject(ctx, db, keyProject.Key, gorpmapper.GetAllOptions.WithDecryption)
+	if err != nil {
+		return nil, sdk.RepositoryAnalysisStatusError, "", err
+	}
+
+	var username string
+	for _, v := range allvcs {
+		if v.Auth.GPGKeyName != k.Name || !sameVCSServer(v, vcsServer) {
+			continue
+		}
+		if username != "" && v.Auth.Username != username {
+			return nil, sdk.RepositoryAnalysisStatusError, fmt.Sprintf("signing key %s of project %s is used by several accounts on %s: %s and %s", signKeyID, keyProject.Key, vcsServer.Name, username, v.Auth.Username), nil
+		}
+		username = v.Auth.Username
+	}
+	if username == "" {
+		return nil, sdk.RepositoryAnalysisStatusError, fmt.Sprintf("signing key %s of project %s is not used by any VCS of this project on %s", signKeyID, keyProject.Key, vcsServer.Name), nil
+	}
+	return &sdk.V2Initiator{VCS: vcsServer.Name, VCSUsername: username}, "", "", nil
+}
+
+// sameVCSServer tells whether two project VCS point to the same server, whatever their name in each project.
+func sameVCSServer(a, b sdk.VCSProject) bool {
+	return a.Type == b.Type && strings.EqualFold(strings.TrimSuffix(a.URL, "/"), strings.TrimSuffix(b.URL, "/"))
 }
 
 func sortEntitiesFiles(filesContent map[string][]byte) []string {
@@ -1994,19 +1947,24 @@ type commitSignature struct {
 	KeyID    string
 	Verified bool
 	Reason   string // VCS explanation of the verdict, when it provides one
+	Tag      string // tag name when the signature is the tag's own one
 }
 
 // untrustedReason explains why the signature cannot identify the initiator, empty when it can.
 func (s commitSignature) untrustedReason(sha, vcsName string) string {
+	reason := ""
+	if s.Reason != "" {
+		reason = fmt.Sprintf(" (reason: %s)", s.Reason)
+	}
 	switch {
+	case s.Tag != "" && s.KeyID == "":
+		return fmt.Sprintf("tag %s is not signed", s.Tag)
+	case s.Tag != "" && !s.Verified:
+		return fmt.Sprintf("tag %s signature with key %s is not verified by %s%s: check that the key and the tagger email are registered on your %s account", s.Tag, s.KeyID, vcsName, reason, vcsName)
 	case s.KeyID == "":
 		// Bitbucket Server reports no signature at all for a key it does not know.
 		return fmt.Sprintf("commit %s is not signed, or its signature is not recognized by %s: sign it with a GPG key registered on your %s account", sha, vcsName, vcsName)
 	case !s.Verified:
-		reason := ""
-		if s.Reason != "" {
-			reason = fmt.Sprintf(" (reason: %s)", s.Reason)
-		}
 		return fmt.Sprintf("commit %s signature with key %s is not verified by %s%s: check that the key and the committer email are registered on your %s account", sha, s.KeyID, vcsName, reason, vcsName)
 	}
 	return ""
@@ -2026,13 +1984,15 @@ func retrieveSigninKey(ctx context.Context, db gorp.SqlExecutor, cache cache.Sto
 	}
 
 	switch {
-	case strings.HasPrefix(ref, sdk.GitRefTagPrefix) && (vcsType == sdk.VCSTypeGithub || vcsType == sdk.VCSTypeForgejo):
-		tag, err := client.Tag(ctx, repoName, strings.TrimPrefix(ref, sdk.GitRefTagPrefix))
+	case hasTagSignature(ref, vcsType):
+		sig.Tag = strings.TrimPrefix(ref, sdk.GitRefTagPrefix)
+		tag, err := client.Tag(ctx, repoName, sig.Tag)
 		if err != nil {
 			return sig, err
 		}
+		// Only the tag's own signature identifies the initiator: an unsigned tag is an unsigned push
 		if tag.Signature == "" {
-			return sig, sdk.NewErrorFrom(sdk.ErrInvalidData, "tag not signed or from an unsigned commit")
+			return sig, nil
 		}
 		sig.KeyID, err = gpg.GetKeyIdFromSignature(tag.Signature)
 		if err != nil {
