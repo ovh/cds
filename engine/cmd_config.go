@@ -16,6 +16,7 @@ import (
 	"github.com/ovh/cds/engine/hatchery/local"
 	"github.com/ovh/cds/engine/hatchery/openstack"
 	"github.com/ovh/cds/engine/hatchery/swarm"
+	"github.com/ovh/cds/engine/hatchery/tart"
 	"github.com/ovh/cds/engine/hatchery/vsphere"
 	"github.com/ovh/cds/engine/hooks"
 	"github.com/ovh/cds/engine/ui"
@@ -175,6 +176,14 @@ var configCheckCmd = &cobra.Command{
 			fmt.Printf("checking hatchery:vsphere configuration...\n")
 			if err := vsphere.New().CheckConfiguration(*conf.Hatchery.VSphere); err != nil {
 				fmt.Printf("hatchery:vsphere Configuration: %v\n", err)
+				hasError = true
+			}
+		}
+
+		if conf.Hatchery != nil && conf.Hatchery.Tart != nil && conf.Hatchery.Tart.API.HTTP.URL != "" {
+			fmt.Printf("checking hatchery:tart configuration...\n")
+			if err := tart.New().CheckConfiguration(*conf.Hatchery.Tart); err != nil {
+				fmt.Printf("hatchery:tart Configuration: %v\n", err)
 				hasError = true
 			}
 		}
