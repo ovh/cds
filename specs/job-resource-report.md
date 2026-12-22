@@ -232,7 +232,9 @@ The ranking across projects reads every report of the period: it is computed at 
 minutes, with the totals of the period, and does not give the memory ratio. It ranks every job,
 whatever its verdict — a job on the hatchery default size can waste too — either on the core-hours
 left unused or on the memory-hours never reached, up to a limit, and says how many job and flavor
-pairs it left out.
+pairs it left out. Whatever that choice, it also ranks the job and flavor pairs with the most out of
+memory kills, with the verdict of their last run: a job killed for memory wastes little of it, so the
+ranking of the waste does not show it.
 
 The period cannot reach past the run retention: aggregations are computed from the reports, which
 are removed with their runs.
@@ -377,7 +379,10 @@ on which limit.
 A second administration page, **Resource usage**, gives over a period the headline figures of all
 projects, as the Resources page of a project does (§5.4), then, on CPU or on memory as the user picks,
 the ten projects reserving the most, each drawn as what it reserved split into what it used and what
-it never did, and the jobs wasting the most (§3.1). Each job says plainly which project, workflow, job
+it never did, the ten jobs with the most out of memory kills, when there are any, and the jobs wasting
+the most (§3.1). A job killed for memory gives its kills, on how many of its runs, the memory given
+next to the most used and the verdict of its last run, so that one already fixed is told apart; the
+share of all the kills the list holds is said, and its links open on memory. Each job says plainly which project, workflow, job
 and flavor it is, with the size given next to the most used, and leads to the Resources page of its
 project, narrowed to the workflow and listing all its jobs, on the same choice. A project leads to its
 Resources page, on the same period and choice. The ranking stops at the hundred

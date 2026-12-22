@@ -118,7 +118,7 @@ export class JobResourceAggregate {
     memory_ratio_p95: number;
     oom_kills: number;
     verdicts: { [verdict: string]: number };
-    /** The verdict of the last run, absent from the ranking across projects. */
+    /** The verdict of the last run, absent from the ranking of the waste across projects. */
     verdict?: JobResourceVerdict;
     /** The part of the reservation made by runs on the hatchery default size. */
     core_seconds_allocated_default: number;
@@ -165,6 +165,8 @@ export class JobResourceProjectReport {
     flavors?: Array<string>;
     /** Across projects only, the projects reserving the most, with no workflow, job nor flavor. */
     projects?: Array<JobResourceAggregate>;
+    /** Across projects only, the pairs with the most out of memory kills, without their CPU figures. */
+    oom_jobs?: Array<JobResourceAggregate>;
 }
 
 export enum HatcheryLimit {

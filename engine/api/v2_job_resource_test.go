@@ -424,6 +424,11 @@ func TestJobResourceReport(t *testing.T) {
 		require.Equal(t, int64(3), ranking.Summary.Runs)
 		require.Equal(t, int64(1), ranking.Summary.OOMKills)
 		require.Equal(t, map[string]int64{"oom": 1, "fits": 2}, ranking.Summary.Verdicts)
+		require.Len(t, ranking.OOMJobs, 1, "only the jobs with out of memory kills")
+		require.Equal(t, "build", ranking.OOMJobs[0].JobID)
+		require.Equal(t, int64(1), ranking.OOMJobs[0].OOMKills)
+		require.Equal(t, 30*gib, *ranking.OOMJobs[0].Memory)
+		require.Equal(t, 3*gib, *ranking.OOMJobs[0].MemoryPeakMax)
 		ranking = sdk.V2JobResourceProjectReport{}
 		require.Equal(t, 200, get(admin, adminPwd, api.getJobResourcesRankingHandler, nil, "?limit=1&waste=memory", &ranking))
 		require.Len(t, ranking.Jobs, 1)
@@ -431,6 +436,7 @@ func TestJobResourceReport(t *testing.T) {
 		require.Equal(t, "build", ranking.Jobs[0].JobID)
 		require.Greater(t, ranking.Jobs[0].MemorySecondsUnused, 0.0)
 		require.Equal(t, int64(3), ranking.Summary.Runs, "the totals cover every job of the period")
+		require.Len(t, ranking.OOMJobs, 1, "whatever the waste ranked on")
 	})
 
 	t.Run("capacity per region and model type", func(t *testing.T) {
@@ -493,6 +499,7 @@ func TestJobResourceReport(t *testing.T) {
 		var ranking sdk.V2JobResourceProjectReport
 		require.Equal(t, 200, get(admin, adminPwd, api.getJobResourcesRankingHandler, nil, "", &ranking))
 		require.Empty(t, ranking.Jobs)
+		require.Empty(t, ranking.OOMJobs)
 		require.Zero(t, ranking.Summary.Runs)
 	})
 
@@ -534,7 +541,7 @@ func TestJobResourceLastRunVerdict(t *testing.T) {
 	require.NoError(t, workflow_v2.InsertRun(ctx, db, &wr))
 
 	const gib = int64(1 << 30)
-	run := func(minutesAgo int, usage sdk.V2JobResourceUsage) {
+	run := func(jobID string, minutesAgo int, usage sdk.V2JobResourceUsage) {
 		started := time.Now().Add(-time.Duration(minutesAgo+10) * time.Minute)
 		ended := time.Now().Add(-time.Duration(minutesAgo) * time.Minute)
 		jobRun := sdk.V2WorkflowRunJob{
@@ -542,7 +549,7 @@ func TestJobResourceLastRunVerdict(t *testing.T) {
 			WorkflowName:  wr.WorkflowName,
 			WorkflowRunID: wr.ID,
 			RunNumber:     int64(minutesAgo),
-			JobID:         "build",
+			JobID:         jobID,
 			Status:        sdk.V2WorkflowRunJobStatusSuccess,
 			Started:       &started,
 			Ended:         &ended,
@@ -553,8 +560,8 @@ func TestJobResourceLastRunVerdict(t *testing.T) {
 		require.NoError(t, workflow_v2.UpsertJobResourceHatchery(ctx, db, jobRun, sdk.V2JobResourceHatcheryReport{Allocation: &sdk.V2JobResourceAllocation{Flavor: "medium", VCPU: 4, Memory: 8 * gib}}))
 		require.NoError(t, workflow_v2.UpsertJobResourceUsage(ctx, db, jobRun, usage))
 	}
-	run(30, sdk.V2JobResourceUsage{CPUAvg: 3, CPUP95: 3.5, CPUMax: 3.8, MemoryPeak: 7 * gib, OOMKills: 1})
-	run(10, sdk.V2JobResourceUsage{CPUAvg: 3, CPUP95: 3.5, CPUMax: 3.8, MemoryPeak: 6 * gib})
+	run("build", 30, sdk.V2JobResourceUsage{CPUAvg: 3, CPUP95: 3.5, CPUMax: 3.8, MemoryPeak: 7 * gib, OOMKills: 1})
+	run("build", 10, sdk.V2JobResourceUsage{CPUAvg: 3, CPUP95: 3.5, CPUMax: 3.8, MemoryPeak: 6 * gib})
 	_, _, err := workflow_v2.FinalizeJobResourceReports(ctx, db.DbMap, jobResourceFinalizeGrace, 100, api.jobResourceThresholds())
 	require.NoError(t, err)
 
@@ -570,4 +577,26 @@ func TestJobResourceLastRunVerdict(t *testing.T) {
 	require.Len(t, res.Jobs, 1)
 	require.Equal(t, sdk.V2JobResourceVerdict("fits"), res.Jobs[0].Verdict)
 	require.Equal(t, map[string]int64{"oom": 1, "fits": 1}, res.Jobs[0].Verdicts, "every run still counted")
+
+	run("test", 20, sdk.V2JobResourceUsage{CPUAvg: 3, CPUP95: 3.5, CPUMax: 3.8, MemoryPeak: 8 * gib, OOMKills: 5})
+	run("lint", 20, sdk.V2JobResourceUsage{CPUAvg: 3, CPUP95: 3.5, CPUMax: 3.8, MemoryPeak: 6 * gib})
+	_, _, err = workflow_v2.FinalizeJobResourceReports(ctx, db.DbMap, jobResourceFinalizeGrace, 100, api.jobResourceThresholds())
+	require.NoError(t, err)
+
+	all, err := workflow_v2.RankOOMJobResources(ctx, db, f.Since, time.Now(), 1000)
+	require.NoError(t, err)
+	var ranked []sdk.V2JobResourceAggregate
+	for _, j := range all {
+		if j.ProjectKey == proj.Key {
+			ranked = append(ranked, j)
+		}
+	}
+	require.Len(t, ranked, 2, "a job without out of memory kills is not ranked")
+	require.Equal(t, "test", ranked[0].JobID)
+	require.Equal(t, int64(5), ranked[0].OOMKills)
+	require.Equal(t, sdk.V2JobResourceVerdict("oom"), ranked[0].Verdict)
+	require.Equal(t, "build", ranked[1].JobID)
+	require.Equal(t, int64(2), ranked[1].Runs, "its runs without kills are counted too")
+	require.Equal(t, map[string]int64{"oom": 1, "fits": 1}, ranked[1].Verdicts)
+	require.Equal(t, sdk.V2JobResourceVerdict("fits"), ranked[1].Verdict, "fixed by its last run")
 }
