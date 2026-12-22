@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, ChangeDetectorRef, Component, inject, OnDestroy, OnInit } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { Store } from '@ngxs/store';
-import { JobResourceAggregate, JobResourceFormat, JobResourcePeriods, JobResourceProjectReport, JobResourceWaste } from 'app/model/job-resource.model';
+import { JobResourceAggregate, JobResourceFormat, JobResourcePeriods, JobResourceProjectReport, JobResourceVerdict, JobResourceWaste } from 'app/model/job-resource.model';
 import { JobResourceService } from 'app/service/job-resource/job-resource.service';
 import { PathItem } from 'app/shared/breadcrumb/breadcrumb.component';
 import { AutoUnsubscribe } from 'app/shared/decorator/autoUnsubscribe';
@@ -39,6 +39,17 @@ export class ResourceUsageProjectRow {
     queryParams: { [key: string]: any };
 }
 
+export class ResourceUsageOOMRow {
+    key: string;
+    rank: number;
+    aggregate: JobResourceAggregate;
+    /** Share of the most kills of the ranking, in percent. */
+    width: number;
+    runsKilled: number;
+    queryParams: { [key: string]: any };
+    projectQueryParams: { [key: string]: any };
+}
+
 /** See job-resource-report.md §3.1 and §5.6. */
 @Component({
     standalone: false,
@@ -66,6 +77,9 @@ export class ResourceUsageComponent implements OnInit, OnDestroy {
     error: string = null;
     rows: Array<ResourceUsageRow> = [];
     projectRows: Array<ResourceUsageProjectRow> = [];
+    oomRows: Array<ResourceUsageOOMRow> = [];
+    /** Out of memory kills of the jobs of `oomRows`. */
+    oomRanked = 0;
     /** Every job of the period, ranked or not. */
     summary = new ResourceTotals();
     /** Job and flavor pairs of the period beyond the limit of the ranking. */
@@ -109,6 +123,11 @@ export class ResourceUsageComponent implements OnInit, OnDestroy {
     get projectsTip(): string {
         return `The projects whose finished jobs reserved the most ${this.rowsWaste === 'memory' ? 'memory' : 'CPU'} over the last ${this.periodLabel}, `
             + 'split into what they used and what they never did. A project leads to its Resources page.';
+    }
+
+    get oomTip(): string {
+        return `The jobs with the most processes killed for memory over the last ${this.periodLabel}, every run of a job on a flavor added up. `
+            + 'The last verdict is the one of its last run: a job already given more memory no longer reads out of memory.';
     }
 
     get rankingTip(): string {
@@ -171,6 +190,8 @@ export class ResourceUsageComponent implements OnInit, OnDestroy {
         }
         this.rows = ResourceUsageComponent.rows(report?.jobs ?? [], period, waste);
         this.projectRows = ResourceUsageComponent.projectRows(report?.projects ?? [], period, waste);
+        this.oomRows = ResourceUsageComponent.oomRows(report?.oom_jobs ?? [], period);
+        this.oomRanked = this.oomRows.reduce((sum, r) => sum + r.aggregate.oom_kills, 0);
         this.summary = ResourceTotals.fromSummary(report?.summary);
         this.truncated = report?.truncated ?? 0;
         this.rowsWaste = waste;
@@ -230,6 +251,25 @@ export class ResourceUsageComponent implements OnInit, OnDestroy {
                 }
             };
         });
+    }
+
+    static oomRows(jobs: Array<JobResourceAggregate>, period: string): Array<ResourceUsageOOMRow> {
+        const max = jobs.reduce((m, a) => Math.max(m, a.oom_kills), 0);
+        // On memory, whatever the waste ranked on: it is what these jobs lack.
+        const projectQueryParams = {
+            period: period === ResourceUsageComponent.DEFAULT_PERIOD ? null : period,
+            waste: 'memory'
+        };
+        return jobs.map((a, i) => ({
+            key: `${a.project_key}/${JobResourceFormat.workflowPath(a)}/${a.job_id}/${a.flavor}`,
+            rank: i + 1,
+            aggregate: a,
+            width: JobResourceFormat.boundedPercent(a.oom_kills, max),
+            runsKilled: a.verdicts?.[JobResourceVerdict.OOM] ?? 0,
+            // The last run may fit: listing every job keeps it in the page.
+            queryParams: { ...projectQueryParams, workflow: JobResourceFormat.workflowPath(a), all: 'true' },
+            projectQueryParams
+        }));
     }
 
     private navigate(queryParams: { [key: string]: any }): void {

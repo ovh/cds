@@ -115,6 +115,11 @@ td.job {
     border-radius: 0 4px 4px 0;
     background-color: var(--viz-unused);
     box-shadow: inset 0 0 0 1px var(--viz-unused-edge);
+
+    &.oom {
+      background-color: var(--viz-oom);
+      box-shadow: none;
+    }
   }
 
   .figure {
@@ -128,7 +133,8 @@ td.job {
   font-size: 12px;
 }
 
-.projects-card {
+.projects-card,
+.oom-card {
   margin-bottom: 16px;
 }
 

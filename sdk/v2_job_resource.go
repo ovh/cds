@@ -302,6 +302,8 @@ type V2JobResourceProjectReport struct {
 	Truncated int64 `json:"truncated,omitempty"`
 	// Projects ranks the projects reserving the most, across projects only; their workflow, job and flavor are empty.
 	Projects []V2JobResourceAggregate `json:"projects,omitempty"`
+	// OOMJobs ranks the job and flavor pairs with the most out of memory kills, across projects only.
+	OOMJobs []V2JobResourceAggregate `json:"oom_jobs,omitempty"`
 }
 
 type QueueOverview struct {

@@ -239,6 +239,8 @@ const (
 	jobResourceRankingCacheDuration = 5 * time.Minute
 	// jobResourceProjectRankingLimit: the projects reserving the most, see job-resource-report.md §5.6.
 	jobResourceProjectRankingLimit = 10
+	// jobResourceOOMRankingLimit: the jobs with the most out of memory kills, see job-resource-report.md §5.6.
+	jobResourceOOMRankingLimit = 10
 )
 
 func (api *API) getJobResourcesRankingHandler() ([]service.RbacChecker, service.Handler) {
@@ -261,11 +263,20 @@ func (api *API) getJobResourcesRankingHandler() ([]service.RbacChecker, service.
 			byMemory := req.URL.Query().Get("waste") == "memory"
 			period := []string{strconv.FormatInt(since.Unix(), 10), strconv.FormatInt(until.Unix(), 10)}
 
-			// The totals do not depend on what the ranking is sorted on.
+			// The totals and the out of memory kills do not depend on what the ranking is sorted on.
 			summary, err := cachedFor(ctx, api.Cache, cache.Key(append([]string{"job_resource", "totals"}, period...)...), jobResourceRankingCacheDuration,
 				func() (sdk.V2JobResourceSummary, error) {
 					return readJobResourcesForRanking(ctx, api, func(tx gorp.SqlExecutor) (sdk.V2JobResourceSummary, error) {
 						return workflow_v2.SumJobResourceReports(ctx, tx, since, until)
+					})
+				})
+			if err != nil {
+				return err
+			}
+			oomJobs, err := cachedFor(ctx, api.Cache, cache.Key(append([]string{"job_resource", "oom"}, period...)...), jobResourceRankingCacheDuration,
+				func() ([]sdk.V2JobResourceAggregate, error) {
+					return readJobResourcesForRanking(ctx, api, func(tx gorp.SqlExecutor) ([]sdk.V2JobResourceAggregate, error) {
+						return workflow_v2.RankOOMJobResources(ctx, tx, since, until, jobResourceOOMRankingLimit)
 					})
 				})
 			if err != nil {
@@ -286,6 +297,7 @@ func (api *API) getJobResourcesRankingHandler() ([]service.RbacChecker, service.
 				return err
 			}
 			res.Summary = summary
+			res.OOMJobs = oomJobs
 			return service.WriteJSON(w, res, http.StatusOK)
 		}
 }

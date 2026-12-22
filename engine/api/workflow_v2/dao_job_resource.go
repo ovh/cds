@@ -447,6 +447,54 @@ func RankProjectJobResources(ctx context.Context, db gorp.SqlExecutor, since, un
 	return res, nil
 }
 
+// RankOOMJobResources returns the job and flavor pairs of every project with the most out of memory kills. They are
+// picked first, so that only their reports are sorted to find their last verdict.
+func RankOOMJobResources(ctx context.Context, db gorp.SqlExecutor, since, until time.Time, limit int) ([]sdk.V2JobResourceAggregate, error) {
+	var rows []dbJobResourceAggregate
+	if _, err := db.Select(&rows, `
+		WITH killed AS (
+			SELECT project_key, vcs_server, repository, workflow_name, job_id, flavor
+			FROM v2_job_resource_report r
+			WHERE finalized AND oom_kills > 0
+				AND ended >= :since AND ended < :until
+				AND NOT EXISTS (SELECT 1 FROM v2_workflow_run wr WHERE wr.id = r.workflow_run_id AND wr.to_delete IS TRUE)
+			GROUP BY project_key, vcs_server, repository, workflow_name, job_id, flavor
+			ORDER BY SUM(oom_kills) DESC, project_key, vcs_server, repository, workflow_name, job_id, flavor
+			LIMIT :limit
+		)
+		SELECT project_key, vcs_server, repository, workflow_name, job_id, flavor,
+			COUNT(*) AS runs,
+			MAX(COALESCE(NULLIF((allocation->>'memory')::BIGINT, 0), (usage->>'memory_limit')::BIGINT)) AS memory,
+			MAX((usage->>'memory_peak')::BIGINT) FILTER (WHERE (usage->>'memory_peak')::BIGINT > 0) AS memory_peak_max,
+			BOOL_OR(COALESCE((allocation->>'default')::BOOLEAN, FALSE)) AS default_size,
+			SUM(oom_kills) AS oom_kills,
+			COUNT(*) FILTER (WHERE verdict = 'oom') AS verdict_oom,
+			COUNT(*) FILTER (WHERE verdict = 'undersized') AS verdict_undersized,
+			COUNT(*) FILTER (WHERE verdict = 'oversized') AS verdict_oversized,
+			COUNT(*) FILTER (WHERE verdict = 'fits') AS verdict_fits,
+			COUNT(*) FILTER (WHERE verdict = 'unknown') AS verdict_unknown,
+			(array_agg(verdict ORDER BY ended DESC))[1] AS verdict
+		FROM v2_job_resource_report r
+		JOIN killed USING (project_key, vcs_server, repository, workflow_name, job_id, flavor)
+		WHERE finalized
+			AND ended >= :since AND ended < :until
+			AND NOT EXISTS (SELECT 1 FROM v2_workflow_run wr WHERE wr.id = r.workflow_run_id AND wr.to_delete IS TRUE)
+		GROUP BY project_key, vcs_server, repository, workflow_name, job_id, flavor
+		ORDER BY SUM(oom_kills) DESC, project_key, vcs_server, repository, workflow_name, job_id, flavor`,
+		map[string]interface{}{
+			"since": since,
+			"until": until,
+			"limit": limit,
+		}); err != nil {
+		return nil, sdk.WithStack(err)
+	}
+	res := make([]sdk.V2JobResourceAggregate, 0, len(rows))
+	for _, row := range rows {
+		res = append(res, row.aggregate())
+	}
+	return res, nil
+}
+
 // SumJobResourceReports gives the totals of every project over the period.
 func SumJobResourceReports(ctx context.Context, db gorp.SqlExecutor, since, until time.Time) (sdk.V2JobResourceSummary, error) {
 	res := sdk.V2JobResourceSummary{Verdicts: map[string]int64{}}
