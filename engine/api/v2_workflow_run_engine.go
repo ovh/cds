@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -542,12 +543,12 @@ func (api *API) workflowRunV2Trigger(ctx context.Context, wrEnqueue sdk.V2Workfl
 	api.enqueueCancelledRunObjects(ctx, runsCancelled, runJobsCancelled)
 
 	// The definition of the run changed while it was running: jobs coming from a template or a matrix
-	// replaced the job that declared them. Send the new definition so that a run view can redraw its
-	// graph instead of waiting for a manual refresh.
+	// replaced the job that declared them, or the expressions of a matrix were interpreted. Send the new
+	// definition so that a run view can redraw its graph instead of waiting for a manual refresh.
 	// The initiator of the enqueue is not passed on purpose: it may carry a user id without the user
 	// itself, which Username() dereferences, and the engine rewriting the definition is not the doing
 	// of whoever enqueued it. The run reports its own initiator.
-	if runUpdated {
+	if runUpdated || runJobsPrepared.matrixInterpreted {
 		event_v2.PublishRunEvent(ctx, api.Cache, sdk.EventRunUpdated, *run, allrunJobsMap, runResults, nil)
 	}
 
@@ -1602,6 +1603,7 @@ type prepareRunJobsResult struct {
 	runInfos           []sdk.V2WorkflowRunInfo
 	errorMsgs          []sdk.V2WorkflowRunInfo // when set, the run fails with these messages
 	runUpdated         bool                    // the run definition changed and must be saved
+	matrixInterpreted  bool                    // the expressions of a matrix were replaced by their values in the run definition
 	reEnqueue          bool                    // another pass is needed right away
 }
 
@@ -1610,6 +1612,7 @@ func prepareRunJobs(ctx context.Context, db *gorp.DbMap, store cache.Store, proj
 	runJobsInfo := make(map[string]sdk.V2WorkflowRunJobInfo)
 	runInfos := make([]sdk.V2WorkflowRunInfo, 0)
 	hasToUpdateRun := false
+	matrixInterpreted := false
 	reEnqueue := false
 
 	regionPermCache := make(map[string]*sdk.V2WorkflowRunJobInfo)
@@ -1692,10 +1695,16 @@ func prepareRunJobs(ctx context.Context, db *gorp.DbMap, store cache.Store, proj
 			}
 		}
 
-		// Compute job matrix strategy
+		// Compute job matrix strategy. The interpreted values replace the expressions in the run definition, which
+		// shares its matrix with jobDef.
+		strategyBefore, _ := json.Marshal(jobDef.Strategy)
 		matrixPermutation, msInfo := generateMatrixPermutation(ctx, runJobContext, run, jobDef, jobToTrigger.Status)
 		if msInfo != nil {
 			return &prepareRunJobsResult{errorMsgs: []sdk.V2WorkflowRunInfo{*msInfo}}, nil
+		}
+		strategyAfter, _ := json.Marshal(jobDef.Strategy)
+		if !bytes.Equal(strategyBefore, strategyAfter) {
+			matrixInterpreted = true
 		}
 
 		// No matrixed jobs or templated job skipped
@@ -1898,6 +1907,7 @@ func prepareRunJobs(ctx context.Context, db *gorp.DbMap, store cache.Store, proj
 		runJobsInfo:        runJobsInfo,
 		runInfos:           runInfos,
 		runUpdated:         hasToUpdateRun,
+		matrixInterpreted:  matrixInterpreted,
 		reEnqueue:          reEnqueue,
 	}, nil
 }

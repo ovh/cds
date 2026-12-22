@@ -77,6 +77,7 @@ A rectangular node (wider than a standard job node, variable height) representin
 - A header displays the job name and optional gate controls
 - Below, each variant is listed as a row with its own status, duration, and action buttons
 - Variant keys are generated from all combinations of matrix parameters, sorted alphabetically
+- While the matrix is still an expression, its variants are unknown and it lists no row
 
 **Selection mode behavior:**
 - A global select-all checkbox appears in the header when selection mode is active. Toggling it selects or deselects all variants at once.
@@ -435,9 +436,11 @@ when the run or one of its jobs changes state, and at most once per interval for
 many steps.
 
 **Definition changing mid-run.** A job coming from a template or a matrix is replaced, while the run
-is going, by the jobs it declares. The API sends the new definition of the run, and the view also
-reads the run again whenever a job event names a job that its definition does not know. Either way
-the graph is drawn again from the new definition, without closing the panel that is open.
+is going, by the jobs it declares. A matrix declared with an expression, such as the outputs of another
+job, gets its values once its job can start. The API sends the new definition of the run, and the view
+also reads the run again whenever a job event names a job, or a variant of a matrix, that its definition
+does not know. Either way the graph is drawn again from the new definition, without closing the panel
+that is open.
 
 **Safety nets**, since an event can always be missed:
 - Events sent while the websocket was closed are lost: everything is read again when it opens, the
