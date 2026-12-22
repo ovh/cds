@@ -387,7 +387,10 @@ export class ProjectV2RunComponent implements AfterViewInit, OnDestroy {
 
         // A job the displayed definition does not know about: it was added by a template or a matrix
         // expanded after the graph was drawn, the run has to be read again to get its new definition.
-        if (!this.workflowRun.workflow_data?.workflow?.jobs?.[job.job_id]) {
+        // Same for a variant its matrix does not list: the expressions of the matrix were interpreted since.
+        const jobDefinition = this.workflowRun.workflow_data?.workflow?.jobs?.[job.job_id];
+        const matrixDefinition = jobDefinition?.strategy?.matrix;
+        if (!jobDefinition || Object.keys(job.matrix ?? {}).some(k => !Array.isArray(matrixDefinition?.[k]) || !matrixDefinition[k].includes(job.matrix[k]))) {
             this.scheduleReload();
             return;
         }
@@ -472,8 +475,8 @@ export class ProjectV2RunComponent implements AfterViewInit, OnDestroy {
     }
 
     /**
-     * What the graph is drawn from: the jobs of the run, their stage, their gate and their
-     * dependencies. Two runs sharing that shape draw the same graph.
+     * What the graph is drawn from: the jobs of the run, their stage, their gate, their matrix and
+     * their dependencies. Two runs sharing that shape draw the same graph.
      */
     private static workflowShape(workflow: any): string {
         if (!workflow) {
@@ -482,7 +485,7 @@ export class ProjectV2RunComponent implements AfterViewInit, OnDestroy {
         const jobs = workflow.jobs ?? {};
         const stages = workflow.stages ?? {};
         return JSON.stringify({
-            jobs: Object.keys(jobs).sort().map(k => [k, jobs[k]?.stage ?? '', jobs[k]?.gate ?? '', (jobs[k]?.needs ?? []).slice().sort()]),
+            jobs: Object.keys(jobs).sort().map(k => [k, jobs[k]?.stage ?? '', jobs[k]?.gate ?? '', (jobs[k]?.needs ?? []).slice().sort(), jobs[k]?.strategy?.matrix ?? null]),
             stages: Object.keys(stages).sort().map(k => [k, (stages[k]?.needs ?? []).slice().sort()])
         });
     }

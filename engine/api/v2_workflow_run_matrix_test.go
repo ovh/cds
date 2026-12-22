@@ -460,3 +460,45 @@ func TestLint_MaxParallelBound(t *testing.T) {
 	assert.Contains(t, errs[0].Error(), "max-parallel 5 is above the maximum of 4")
 	require.Empty(t, Lint(context.TODO(), db.DbMap, api.Cache, workflow(5), ef, proj.Key, nil, 0), "no bound when unknown")
 }
+
+// The run view draws the variants of a matrix from the definition of the run: it has to be told when
+// an expression got its values, and only then.
+func TestMatrixInterpreted_PublishesRunUpdated(t *testing.T) {
+	api, db, _ := newTestAPI(t)
+	env := newMatrixTestEnv(t, api, db)
+
+	runUpdatedEvents := func(runID string) []sdk.FullEventV2 {
+		var events []sdk.FullEventV2
+		for {
+			n, err := api.Cache.QueueLen("events_v2")
+			require.NoError(t, err)
+			if n == 0 {
+				return events
+			}
+			var e sdk.FullEventV2
+			require.NoError(t, api.Cache.DequeueWithContext(context.TODO(), "events_v2", 10*time.Millisecond, &e))
+			if e.WorkflowRunID == runID && e.Type == sdk.EventRunUpdated {
+				events = append(events, e)
+			}
+		}
+	}
+
+	wr := insertMatrixRun(t, db, env, 1, "main", 2, sdk.V2Job{}, nil)
+	triggerRun(t, api, env, wr)
+	require.Empty(t, runUpdatedEvents(wr.ID), "a literal matrix does not change the definition")
+
+	wr = insertMatrixRun(t, db, env, 2, "main", 0, sdk.V2Job{}, nil)
+	wr.WorkflowData.Workflow.Jobs["test"].Strategy.Matrix["n"] = `${{ fromJSON('["a","b"]') }}`
+	require.NoError(t, workflow_v2.UpdateRun(context.TODO(), db, &wr))
+	triggerRun(t, api, env, wr)
+	require.Equal(t, 2, countJobStatuses(t, api, wr)[sdk.V2WorkflowRunJobStatusWaiting])
+
+	events := runUpdatedEvents(wr.ID)
+	require.Len(t, events, 1)
+	var payload sdk.EventWorkflowRunPayload
+	require.NoError(t, sdk.JSONUnmarshal(events[0].Payload, &payload))
+	require.Equal(t, []interface{}{"a", "b"}, payload.WorkflowData.Workflow.Jobs["test"].Strategy.Matrix["n"])
+
+	triggerRun(t, api, env, wr)
+	require.Empty(t, runUpdatedEvents(wr.ID), "the matrix is only interpreted once")
+}
