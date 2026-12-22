@@ -63,7 +63,9 @@ func TestSpawnWorkerForJobReleasesUnavailable(t *testing.T) {
 			}
 
 			model := sdk.WorkerStarterWorkerModel{ModelV2: &sdk.V2WorkerModel{Name: "my-model"}}
-			require.False(t, hatchery.SpawnWorkerForJob(context.TODO(), h, jobID, "reg1", model))
+			var cancelled bool
+			require.False(t, hatchery.SpawnWorkerForJob(context.TODO(), h, jobID, "reg1", model, func() { cancelled = true }))
+			require.Equal(t, tc.unavailable, cancelled, "the attempt of the hatchery only counts for the failures of the job")
 		})
 	}
 }

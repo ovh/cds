@@ -753,9 +753,9 @@ func (api *API) deleteHatcheryReleaseJobRunHandler() ([]service.RbacChecker, ser
 			}
 			defer tx.Rollback() // nolint
 
-			// A hatchery whose infrastructure did not answer gives the job back without it counting as a failed attempt
+			// A hatchery whose infrastructure was not available gives the job back without it counting as a failed attempt
 			unavailable := service.FormBool(req, "unavailable")
-			message := hatch.Name + " could not start a worker as its infrastructure did not answer, the job " + jobRun.JobID + " goes back to the queue"
+			message := hatch.Name + " could not start a worker as its infrastructure was not available, the job " + jobRun.JobID + " goes back to the queue"
 			if !unavailable {
 				nbHatcheryStopWarning++
 				message = hatch.Name + " stops working on the job " + jobRun.JobID

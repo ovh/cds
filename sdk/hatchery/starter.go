@@ -26,6 +26,8 @@ type workerStarterRequest struct {
 	registerWorkerModel *sdk.Model
 	queued              time.Time
 	region              string
+	// cancelAttempt takes back the attempt counted by the hatchery for the job, nil when none was.
+	cancelAttempt func()
 }
 
 // Start all goroutines which manage the hatchery worker spawning routine.
@@ -299,6 +301,12 @@ func spawnWorkerForJob(ctx context.Context, h Interface, j workerStarterRequest)
 	if errSpawn != nil {
 		log.ErrorWithStackTrace(ctx, errSpawn)
 
+		// The hatchery's infrastructure could not take the worker: the job goes back to the queue without counting as a failed attempt
+		unavailable := sdk.ErrorIs(errSpawn, sdk.ErrServiceUnavailable)
+		if unavailable && j.cancelAttempt != nil {
+			j.cancelAttempt()
+		}
+
 		if sdk.IsValidUUID(arg.JobID) {
 			ctx, next := telemetry.Span(ctx, "hatchery")
 			msg := sdk.V2SendJobRunInfo{
@@ -311,9 +319,8 @@ func spawnWorkerForJob(ctx context.Context, h Interface, j workerStarterRequest)
 			}
 			next()
 			ctx, next = telemetry.Span(ctx, "hatchery.releaseJob")
-			// A job released because the hatchery's infrastructure did not answer goes back to the queue without counting as a failed attempt
 			var releaseMods []cdsclient.RequestModifier
-			if sdk.ErrorIs(errSpawn, sdk.ErrServiceUnavailable) {
+			if unavailable {
 				releaseMods = append(releaseMods, cdsclient.WithQueryParameter("unavailable", "true"))
 			}
 			if err := h.CDSClientV2().V2HatcheryReleaseJob(ctx, j.region, arg.JobID, releaseMods...); err != nil {
