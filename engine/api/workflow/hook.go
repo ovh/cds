@@ -1,6 +1,7 @@
 package workflow
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -226,7 +227,7 @@ func updateSchedulerPayload(ctx context.Context, db gorpmapper.SqlExecutorWithTx
 	if h.HookModelName != sdk.SchedulerModelName {
 		return nil
 	}
-	// Add git.branch in scheduler payload
+	// Complete the scheduler payload only for repository-linked workflows.
 	if wf.WorkflowData.Node.IsLinkedToRepo(wf) {
 		payloadValues := make(map[string]string)
 		if h.Config["payload"].Value != "" {
@@ -251,31 +252,38 @@ func updateSchedulerPayload(ctx context.Context, db gorpmapper.SqlExecutorWithTx
 			}
 		}
 
-		// try get git.branch on defaultPayload
-		if payloadValues["git.branch"] == "" {
-			defaultPayloadMap, errP := wf.WorkflowData.Node.Context.DefaultPayloadToMap()
-			if errP != nil {
-				return sdk.WrapError(errP, "cannot read node default payload")
+		// A tag selects the revision without a branch.
+		needsBranch := payloadValues["git.branch"] == "" && payloadValues["git.tag"] == ""
+		if needsBranch || payloadValues["git.repository"] == "" {
+			defaults, err := wf.WorkflowData.Node.Context.DefaultPayloadToMap()
+			if err != nil {
+				return sdk.WrapError(err, "cannot read node default payload")
 			}
-			if defaultPayloadMap["WorkflowNodeContextDefaultPayloadVCS.GitBranch"] != "" {
-				payloadValues["git.branch"] = defaultPayloadMap["WorkflowNodeContextDefaultPayloadVCS.GitBranch"]
+			if needsBranch {
+				payloadValues["git.branch"] = cmp.Or(
+					defaults["git.branch"],
+					defaults["WorkflowNodeContextDefaultPayloadVCS.GitBranch"],
+				)
 			}
-			if defaultPayloadMap["WorkflowNodeContextDefaultPayloadVCS.GitRepository"] != "" {
-				payloadValues["git.repository"] = defaultPayloadMap["WorkflowNodeContextDefaultPayloadVCS.GitRepository"]
-			}
+			payloadValues["git.repository"] = cmp.Or(
+				payloadValues["git.repository"],
+				defaults["git.repository"],
+				defaults["WorkflowNodeContextDefaultPayloadVCS.GitRepository"],
+				wf.Applications[wf.WorkflowData.Node.Context.ApplicationID].RepositoryFullname,
+			)
 		}
 
-		// try get git.branch on repo linked
-		if payloadValues["git.branch"] == "" {
+		// Resolve the repository's default branch only when the node has none.
+		if needsBranch && payloadValues["git.branch"] == "" {
 			defaultPayload, errDefault := DefaultPayload(ctx, db, store, proj, wf)
 			if errDefault != nil {
 				return sdk.WrapError(errDefault, "unable to get default payload")
 			}
-			var errDump error
-			payloadValues, errDump = dump.ToStringMap(defaultPayload)
+			defaults, errDump := dump.ToStringMap(defaultPayload)
 			if errDump != nil {
 				return sdk.WrapError(errDump, "cannot dump payload %+v", h.Config["payload"].Value)
 			}
+			payloadValues["git.branch"] = defaults["git.branch"]
 		}
 
 		payloadStr, errM := json.MarshalIndent(&payloadValues, "", "  ")
