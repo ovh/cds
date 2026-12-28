@@ -416,6 +416,7 @@ func TestHatcherySwarm_SpawnCountsReservedContainers(t *testing.T) {
 	})
 	require.Error(t, err, "1 container and 1 reserved leave no room for a worker and its service")
 	require.Equal(t, "no docker engine available", sdk.ExtractHTTPError(err).Error())
+	require.True(t, sdk.ErrorIs(err, sdk.ErrServiceUnavailable), "full engines do not count as a failed attempt")
 	require.Equal(t, 1, h.dockerClients["default"].reserved)
 	require.True(t, gock.IsDone())
 }
@@ -552,6 +553,57 @@ func TestHatcherySwarm_CanAllocateResourcesCountsReservedContainers(t *testing.T
 	assert.False(t, can)
 	require.Nil(t, err)
 	assert.True(t, gock.IsDone())
+}
+
+func TestHatcherySwarm_CanAllocateResourcesCountsServices(t *testing.T) {
+	defer gock.Off()
+	h := InitTestHatcherySwarm(t)
+	h.Config.Name = "swarmy"
+	h.dockerClients["default"].MaxContainers = 3
+	m := sdk.WorkerStarterWorkerModel{ModelV1: &sdk.Model{ID: 1, Name: "my-model", Group: &sdk.Group{ID: 1, Name: "mygroup"}}}
+	containers := []types.Container{{Names: []string{"worker1"}, Labels: map[string]string{LabelHatchery: "swarmy"}}}
+	pg := sdk.Requirement{Name: "pg", Type: sdk.ServiceRequirement}
+	redis := sdk.Requirement{Name: "redis", Type: sdk.ServiceRequirement}
+
+	gock.New("https://lolcat.local").Get("/v6.66/containers/json").Reply(http.StatusOK).JSON(containers)
+	can, err := h.CanAllocateResources(context.TODO(), m, "1", []sdk.Requirement{pg})
+	require.NoError(t, err)
+	require.True(t, can, "room for the worker and its service")
+
+	gock.New("https://lolcat.local").Get("/v6.66/containers/json").Reply(http.StatusOK).JSON(containers)
+	can, err = h.CanAllocateResources(context.TODO(), m, "1", []sdk.Requirement{pg, redis})
+	require.NoError(t, err)
+	require.False(t, can, "the job stays in the queue until its services fit too")
+	require.True(t, gock.IsDone())
+}
+
+func TestHatcherySwarm_JobLargerThanEveryEngine(t *testing.T) {
+	defer gock.Off()
+	h := InitTestHatcherySwarm(t)
+	h.dockerClients["default"].MaxContainers = 2
+	m := sdk.WorkerStarterWorkerModel{ModelV1: &sdk.Model{ID: 1, Name: "my-model", Group: &sdk.Group{ID: 1, Name: "mygroup"}}}
+	services := []sdk.Requirement{{Name: "pg", Type: sdk.ServiceRequirement}, {Name: "redis", Type: sdk.ServiceRequirement}}
+
+	can, err := h.CanAllocateResources(context.TODO(), m, "1", services)
+	require.NoError(t, err)
+	require.True(t, can, "taken for the spawn to tell why it cannot start")
+
+	err = h.SpawnWorker(context.TODO(), hatchery.SpawnArguments{JobID: "1", Model: m, WorkerName: "worker1", Requirements: services})
+	require.Error(t, err)
+	require.Equal(t, "the job needs 3 containers with its services, more than any docker engine can hold", sdk.ExtractHTTPError(err).Error())
+	require.False(t, sdk.ErrorIs(err, sdk.ErrServiceUnavailable), "waiting would not help: it counts as a failed attempt")
+}
+
+func TestHatcherySwarm_SpawnOnPausedEngine(t *testing.T) {
+	h := InitTestHatcherySwarm(t)
+	h.dockerClients["default"].MaxContainers = 2
+	h.dockerClients["default"].checkAnswer(context.TODO(), context.DeadlineExceeded)
+	m := sdk.WorkerStarterWorkerModel{ModelV1: &sdk.Model{ID: 1, Name: "my-model", Group: &sdk.Group{ID: 1, Name: "mygroup"}}}
+
+	err := h.SpawnWorker(context.TODO(), hatchery.SpawnArguments{JobID: "1", Model: m, WorkerName: "worker1"})
+	require.Error(t, err)
+	require.Equal(t, "no docker engine available", sdk.ExtractHTTPError(err).Error())
+	require.True(t, sdk.ErrorIs(err, sdk.ErrServiceUnavailable), "the engine was paused after the job was taken")
 }
 
 func TestHatcherySwarm_CanAllocateResourcesNoDockerClient(t *testing.T) {

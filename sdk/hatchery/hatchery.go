@@ -46,6 +46,11 @@ func (c *CacheNbAttemptsJobIDs) NewAttempt(key string) int {
 	return nbAttempt
 }
 
+// CancelAttempt takes back an attempt that must not count against the job.
+func (c *CacheNbAttemptsJobIDs) CancelAttempt(key string) {
+	_, _ = c.cache.DecrementInt(key, 1) // an expired key has nothing to take back
+}
+
 func (c *CacheNbAttemptsJobIDs) GetAttempt(key string) int {
 	nbAttempt, has := c.cache.Get(key)
 	if !has {
@@ -396,6 +401,7 @@ func handleJob(ctx context.Context, hostname string, h Interface, jobID int64, c
 	maxAttemptsNumberBeforeFailure := h.Configuration().Provision.MaxAttemptsNumberBeforeFailure
 	if maxAttemptsNumberBeforeFailure > -1 {
 		nbAttempts := cacheAttempts.NewAttempt(cacheAttempts.Key(j.ID))
+		workerRequest.cancelAttempt = func() { cacheAttempts.CancelAttempt(cacheAttempts.Key(j.ID)) }
 		if maxAttemptsNumberBeforeFailure == 0 {
 			maxAttemptsNumberBeforeFailure = defaultMaxAttemptsNumberBeforeFailure
 		}
@@ -541,7 +547,12 @@ func handleJobV2(ctx context.Context, h Interface, jobRunID string, cacheAttempt
 			endTrace("cannot spawn", jobInfo.RunJob.ID)
 			return nil
 		}
-		can, err := hWithModels.CanAllocateResources(ctx, *workerModel, jobInfo.RunJob.ID, nil)
+		// The services run next to the worker: the hatchery needs room for them too.
+		var services []sdk.Requirement
+		for name := range jobInfo.RunJob.Job.Services {
+			services = append(services, sdk.Requirement{Name: name, Type: sdk.ServiceRequirement})
+		}
+		can, err := hWithModels.CanAllocateResources(ctx, *workerModel, jobInfo.RunJob.ID, services)
 		if err != nil {
 			log.Error(ctx, "hatchery %q failed to check canAllocateResources: %v", h.Configuration().Name, err)
 			endTrace(fmt.Sprintf("%v", err.Error()), jobInfo.RunJob.ID)
@@ -555,6 +566,7 @@ func handleJobV2(ctx context.Context, h Interface, jobRunID string, cacheAttempt
 	}
 
 	cacheAttempts.NewAttempt(jobInfo.RunJob.ID)
+	workerRequest.cancelAttempt = func() { cacheAttempts.CancelAttempt(jobInfo.RunJob.ID) }
 
 	logStepInfo(ctx, "processed", jobInfo.RunJob.Queued)
 	stats.Record(ctx, GetMetrics().JobsProcessed.M(1))

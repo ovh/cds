@@ -218,14 +218,12 @@ func (h *HatcherySwarm) SpawnWorker(ctx context.Context, spawnArgs hatchery.Spaw
 	telemetry.Current(ctx, telemetry.Tag(telemetry.TagWorker, spawnArgs.WorkerName), telemetry.Tag(telemetry.TagWorkflowNodeJobRun, spawnArgs.JobID))
 	log.Debug(ctx, "hatchery> swarm> SpawnWorker> Spawning worker %s", spawnArgs.WorkerName)
 
-	// The worker and the services started next to it
 	needed := 1 + len(spawnArgs.Services)
 	if !sdk.IsJobIDForRegister(spawnArgs.JobID) {
-		for _, r := range spawnArgs.Requirements {
-			if r.Type == sdk.ServiceRequirement {
-				needed++
-			}
-		}
+		needed = containersNeeded(spawnArgs.Requirements) + len(spawnArgs.Services)
+	}
+	if h.exceedsEveryEngine(needed) {
+		return spawnError(fmt.Errorf("no docker engine can hold %d containers", needed), "the job needs %d containers with its services, more than any docker engine can hold", needed)
 	}
 
 	// Choose a dockerEngine
@@ -281,7 +279,11 @@ func (h *HatcherySwarm) SpawnWorker(ctx context.Context, spawnArgs hatchery.Spaw
 		if listErr == nil {
 			listErr = fmt.Errorf("unable to found suitable docker engine")
 		}
-		return spawnError(listErr, "no docker engine available")
+		if engineUnresponsive(listErr) {
+			return spawnError(listErr, "no docker engine available")
+		}
+		// Full, paused or drained engines say nothing of the job: it is released without counting as a failed attempt.
+		return sdk.NewErrorWithStack(listErr, sdk.Error{ID: sdk.ErrServiceUnavailable.ID, Status: sdk.ErrServiceUnavailable.Status, Message: "no docker engine available"})
 	}
 	// Once SpawnWorker returns, its containers are listed.
 	defer func() {
@@ -628,6 +630,11 @@ func (h *HatcherySwarm) CanSpawn(ctx context.Context, model sdk.WorkerStarterWor
 }
 
 func (h *HatcherySwarm) CanAllocateResources(ctx context.Context, model sdk.WorkerStarterWorkerModel, jobID string, requirements []sdk.Requirement) (bool, error) {
+	needed := containersNeeded(requirements)
+	if h.exceedsEveryEngine(needed) {
+		// The job is taken for SpawnWorker to fail it with the reason, rather than left in the queue without one.
+		return true, nil
+	}
 	var lastError error
 	var full bool
 	for dockerName, dockerClient := range h.dockerClients {
@@ -647,8 +654,8 @@ func (h *HatcherySwarm) CanAllocateResources(ctx context.Context, model sdk.Work
 		h.engineChoice.Unlock()
 
 		// Checking the number of container on each docker engine
-		if nbContainersFromHatchery >= dockerClient.MaxContainers {
-			log.Debug(ctx, "hatchery> swarm> CanSpawn> max containers reached on %s. current:%d max:%d", dockerName, nbContainersFromHatchery, dockerClient.MaxContainers)
+		if nbContainersFromHatchery+needed > dockerClient.MaxContainers {
+			log.Debug(ctx, "hatchery> swarm> CanSpawn> max containers reached on %s. current:%d needed:%d max:%d", dockerName, nbContainersFromHatchery, needed, dockerClient.MaxContainers)
 			full = true
 			continue
 		}
@@ -658,6 +665,27 @@ func (h *HatcherySwarm) CanAllocateResources(ctx context.Context, model sdk.Work
 		hatchery.RecordLimitReached(h, sdk.HatcheryLimitContainers)
 	}
 	return false, lastError
+}
+
+// containersNeeded counts the worker and the services started next to it.
+func containersNeeded(requirements []sdk.Requirement) int {
+	needed := 1
+	for _, r := range requirements {
+		if r.Type == sdk.ServiceRequirement {
+			needed++
+		}
+	}
+	return needed
+}
+
+// exceedsEveryEngine tells if no engine could hold the containers, even empty: waiting would not help.
+func (h *HatcherySwarm) exceedsEveryEngine(needed int) bool {
+	for _, c := range h.dockerClients {
+		if needed <= c.MaxContainers {
+			return false
+		}
+	}
+	return len(h.dockerClients) > 0
 }
 
 // WorkersStarted returns the number of instances started but
