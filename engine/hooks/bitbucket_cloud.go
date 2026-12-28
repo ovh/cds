@@ -23,6 +23,26 @@ func (s *Service) generatePayloadFromBitbucketCloudRequest(ctx context.Context, 
 	getVariableFromBitbucketCloudRepository(payload, request.Repository)
 	getPayloadStringVariable(ctx, payload, request)
 
+	if event == "pullrequest:created" {
+		pr := request.PullRequest
+		if pr == nil || pr.ID <= 0 || !pr.Source.isComplete() || !pr.Destination.isComplete() {
+			return nil, sdk.NewErrorFrom(sdk.ErrWrongRequest, "incomplete Bitbucket Cloud pull request")
+		}
+
+		// Build the source revision, keeping the target distinct for pull requests from forks.
+		payload[PR_ID] = pr.ID
+		payload[PR_TITLE] = pr.Title
+		payload[PR_STATE] = pr.State
+		payload[GIT_REPOSITORY] = pr.Source.Repository.FullName
+		payload[GIT_BRANCH] = pr.Source.Branch.Name
+		payload[GIT_HASH] = pr.Source.Commit.Hash
+		payload[GIT_HASH_SHORT] = sdk.StringFirstN(pr.Source.Commit.Hash, 7)
+		payload[GIT_REPOSITORY_DEST] = pr.Destination.Repository.FullName
+		payload[GIT_BRANCH_DEST] = pr.Destination.Branch.Name
+		payload[GIT_HASH_DEST] = pr.Destination.Commit.Hash
+		return []map[string]interface{}{payload}, nil
+	}
+
 	for _, pushChange := range request.Push.Changes {
 		if pushChange.Closed {
 			continue

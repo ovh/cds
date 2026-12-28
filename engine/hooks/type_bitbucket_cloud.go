@@ -2,13 +2,38 @@ package hooks
 
 import "time"
 
-// BitbucketServerPushEvent represents payload send by bitbucket cloud on a push event
+// BitbucketCloudWebHookEvent represents a Bitbucket Cloud push or pull request.
 type BitbucketCloudWebHookEvent struct {
 	Push struct {
 		Changes []BitbucketCloudChange `json:"changes,omitempty"`
 	} `json:"push"`
-	Actor      *BitbucketCloudActor      `json:"actor,omitempty"`
-	Repository *BitbucketCloudRepository `json:"repository,omitempty"`
+	PullRequest *bitbucketCloudPullRequest `json:"pullrequest,omitempty"`
+	Actor       *BitbucketCloudActor       `json:"actor,omitempty"`
+	Repository  *BitbucketCloudRepository  `json:"repository,omitempty"`
+}
+
+type bitbucketCloudPullRequest struct {
+	ID          int                          `json:"id"`
+	Title       string                       `json:"title"`
+	State       string                       `json:"state"`
+	Source      bitbucketCloudPullRequestRef `json:"source"`
+	Destination bitbucketCloudPullRequestRef `json:"destination"`
+}
+
+type bitbucketCloudPullRequestRef struct {
+	Branch struct {
+		Name string `json:"name"`
+	} `json:"branch"`
+	Commit struct {
+		Hash string `json:"hash"`
+	} `json:"commit"`
+	Repository struct {
+		FullName string `json:"full_name"`
+	} `json:"repository"`
+}
+
+func (ref bitbucketCloudPullRequestRef) isComplete() bool {
+	return ref.Branch.Name != "" && ref.Commit.Hash != "" && ref.Repository.FullName != ""
 }
 
 type BitbucketCloudChange struct {
