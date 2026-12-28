@@ -216,13 +216,16 @@ func configBootstrap(args []string) Configuration {
 }
 
 // asEnvVariables returns the object attributes as env variables.
-func configToEnvVariables(o interface{}) map[string]string {
+func configToEnvVariables(o Configuration) map[string]string {
 	dumper := dump.NewDefaultEncoder()
 	dumper.DisableTypePrefix = true
 	dumper.Separator = "_"
 	dumper.Prefix = "CDS"
 	dumper.Formatters = []dump.KeyFormatterFunc{dump.WithDefaultUpperCaseFormatter()}
 	envs, _ := dumper.ToStringMap(o)
+	if o.Hatchery != nil && o.Hatchery.Kubernetes != nil {
+		workerSecurityContextEnv(envs)
+	}
 	for key := range envs {
 		_ = viper.BindEnv(dumper.ViperKey(key), key)
 	}

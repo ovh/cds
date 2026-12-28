@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spf13/viper"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/h2non/gock.v1"
 	v1 "k8s.io/api/core/v1"
@@ -96,6 +97,10 @@ func TestHatcheryKubernetes_Status(t *testing.T) {
 			require.Equal(t, "999", podRequest.Labels[hatchery.LabelServiceNodeRunID])
 			require.Equal(t, "my-worker", podRequest.Labels[LABEL_WORKER_NAME])
 
+			require.Nil(t, podRequest.Spec.SecurityContext)
+			for _, container := range podRequest.Spec.Containers {
+				require.Nil(t, container.SecurityContext)
+			}
 			require.Equal(t, 2, len(podRequest.Spec.Containers))
 			require.Equal(t, "my-worker", podRequest.Spec.Containers[0].Name)
 			require.Equal(t, int64(4096000000), podRequest.Spec.Containers[0].Resources.Requests.Memory().Value())
@@ -136,4 +141,62 @@ func TestHatcheryKubernetes_Status(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.True(t, gock.IsDone())
+}
+
+func TestSpawnWorkerSecurityContexts(t *testing.T) {
+	for _, version := range []string{"v1", "v2"} {
+		t.Run(version, func(t *testing.T) {
+			defer gock.Off()
+			defer gock.Observe(nil)
+			h := NewHatcheryKubernetesTest(t)
+			config := viper.New()
+			config.SetConfigType("toml")
+			require.NoError(t, config.ReadConfig(strings.NewReader(`
+[workerPodSecurityContext]
+runAsNonRoot = true
+runAsUser = 10001
+[workerPodSecurityContext.seccompProfile]
+type = "RuntimeDefault"
+[workerContainerSecurityContext]
+allowPrivilegeEscalation = false
+[workerContainerSecurityContext.capabilities]
+drop = ["ALL"]
+`)))
+			require.NoError(t, config.Unmarshal(&h.Config))
+
+			gock.New("http://lolcat.kube").Post("/api/v1/namespaces/cds-workers/secrets").Reply(http.StatusCreated).JSON(v1.Secret{})
+			gock.New("http://lolcat.kube").Post("/api/v1/namespaces/cds-workers/pods").Reply(http.StatusCreated).JSON(v1.Pod{})
+			var pod v1.Pod
+			gock.Observe(func(req *http.Request, _ gock.Mock) {
+				if strings.HasSuffix(req.URL.Path, "/pods") {
+					require.NoError(t, json.NewDecoder(req.Body).Decode(&pod))
+				}
+			})
+
+			args := hatchery.SpawnArguments{
+				JobID:      "666",
+				WorkerName: "my-worker",
+				Model:      sdk.WorkerStarterWorkerModel{ModelV1: &sdk.Model{Name: "model1", Group: &sdk.Group{Name: "group"}}},
+			}
+			if version == "v1" {
+				args.Requirements = []sdk.Requirement{{Name: "cache", Type: sdk.ServiceRequirement, Value: "redis:7"}}
+			} else {
+				args.Services = map[string]sdk.V2JobService{"cache": {Image: "redis:7"}}
+			}
+			require.NoError(t, h.SpawnWorker(context.Background(), args))
+			require.True(t, gock.IsDone())
+			require.Equal(t, &v1.PodSecurityContext{
+				RunAsNonRoot:   new(true),
+				RunAsUser:      new(int64(10001)),
+				SeccompProfile: &v1.SeccompProfile{Type: v1.SeccompProfileTypeRuntimeDefault},
+			}, pod.Spec.SecurityContext)
+			require.Len(t, pod.Spec.Containers, 2)
+			for _, container := range pod.Spec.Containers {
+				require.Equal(t, &v1.SecurityContext{
+					AllowPrivilegeEscalation: new(false),
+					Capabilities:             &v1.Capabilities{Drop: []v1.Capability{"ALL"}},
+				}, container.SecurityContext, container.Name)
+			}
+		})
+	}
 }

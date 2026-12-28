@@ -3,6 +3,8 @@ package kubernetes
 import (
 	"regexp"
 
+	apiv1 "k8s.io/api/core/v1"
+
 	"github.com/ovh/cds/engine/service"
 
 	hatcheryCommon "github.com/ovh/cds/engine/hatchery"
@@ -33,6 +35,10 @@ type HatcheryConfiguration struct {
 	DefaultServiceMemory int `mapstructure:"defaultServiceMemory" toml:"defaultServiceMemory" default:"512" commented:"false" comment:"Service default memory in Mo" json:"defaultServiceMemory"`
 	// DefaultServiceEphemeralStorage Service default ephemeral storage size
 	DefaultServiceEphemeralStorage string `mapstructure:"defaultServiceEphemeralStorage" toml:"defaultServiceEphemeralStorage" default:"512Mi" commented:"false" comment:"Service default ephemeral storage size" json:"defaultServiceEphemeralStorage"`
+	// WorkerPodSecurityContext applies to each pod created by the hatchery.
+	WorkerPodSecurityContext *apiv1.PodSecurityContext `mapstructure:"workerPodSecurityContext" toml:"workerPodSecurityContext,omitempty" json:"workerPodSecurityContext,omitempty"`
+	// WorkerContainerSecurityContext applies to the worker and all its services.
+	WorkerContainerSecurityContext *apiv1.SecurityContext `mapstructure:"workerContainerSecurityContext" toml:"workerContainerSecurityContext,omitempty" json:"workerContainerSecurityContext,omitempty"`
 	// Namespace is the kubernetes namespace in which workers are spawned"
 	Namespace string `mapstructure:"namespace" toml:"namespace" default:"cds" commented:"false" comment:"Kubernetes namespace in which workers are spawned" json:"namespace"`
 	// KubernetesMasterURL Address of kubernetes master
