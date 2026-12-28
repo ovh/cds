@@ -19,7 +19,22 @@ import { onGitRepositoryChanged, updateGitRepository } from './events/git-reposi
 import { PreviewWorkflowCommand } from './commands/preview-workflow';
 import { isCDSActionFile, isCDSWorkerModelFile, isCDSWorkflowFile } from './cds/file_utils';
 import { ClearCacheCommand } from './commands/clear-cache';
-import { WorkflowViewProvider, WorkflowItem, RunItem, RepoItem } from './workflowViewProvider';
+import {
+    WorkflowViewProvider,
+    WorkflowItem,
+    RunItem,
+    JobItem,
+    StepItem,
+    ResultItem,
+    RepoItem,
+    isTerminatedStatus,
+    canPreviewResultContent,
+    isFileResult,
+    resultFileName,
+    RESULT_PREVIEW_MAX_SIZE,
+} from './workflowViewProvider';
+import { CDSRunLogs } from './run-logs';
+import { CDSResultPreview } from './result-preview';
 import { onProjectChanged } from './events/project';
 
 const CDS_SCHEMA = 'cds';
@@ -105,11 +120,17 @@ export async function activate(context: vscode.ExtensionContext) {
 
     // ── Workflow Explorer ────────────────────────────────────────────────────
     const workflowViewProvider = new WorkflowViewProvider();
+    const runLogs = new CDSRunLogs();
+    const resultPreview = new CDSResultPreview();
 
     context.subscriptions.push(workflowViewProvider);
-    context.subscriptions.push(
-        vscode.window.registerTreeDataProvider('vscode-cds-workflows', workflowViewProvider)
-    );
+    context.subscriptions.push(runLogs);
+    context.subscriptions.push(resultPreview);
+    const workflowTreeView = vscode.window.createTreeView('vscode-cds-workflows', {
+        treeDataProvider: workflowViewProvider,
+        showCollapseAll: true,
+    });
+    context.subscriptions.push(workflowTreeView);
 
     context.subscriptions.push(
         vscode.workspace.onDidChangeWorkspaceFolders(() => workflowViewProvider.refresh())
@@ -230,6 +251,197 @@ export async function activate(context: vscode.ExtensionContext) {
         }
     }));
 
+    context.subscriptions.push(vscode.commands.registerCommand('vscode-cds.expandRun', async (item?: RunItem) => {
+        if (item) {
+            workflowViewProvider.refreshRunJobs(item);
+            await workflowTreeView.reveal(item, { expand: true, select: true });
+        }
+    }));
+
+    context.subscriptions.push(vscode.commands.registerCommand('vscode-cds.expandJob', async (item?: JobItem) => {
+        if (item) {
+            await workflowTreeView.reveal(item, { expand: true, select: true });
+        }
+    }));
+
+    context.subscriptions.push(vscode.commands.registerCommand('vscode-cds.showStepLogs', async (item?: StepItem) => {
+        const repo = item?.job.run.workflow.repo.cdsRepo;
+        if (!item || !repo) {
+            vscode.window.showErrorMessage('No CDS step selected.');
+            return;
+        }
+        const title = `${item.job.job.jobId} / ${item.step.name}`;
+        try {
+            const log = await vscode.window.withProgress(
+                {
+                    location: vscode.ProgressLocation.Notification,
+                    title: `Loading logs for ${title}...`,
+                },
+                () => CDS.getWorkflowRunJobLog(
+                    repo.projectKey,
+                    item.job.run.run.id,
+                    item.job.job.id,
+                    item.step.logName,
+                ),
+            );
+            runLogs.show(title, log);
+        } catch (e) {
+            const message = commandErrorMessage(e);
+            if (message.includes("no log available") || message.includes("no log link")) {
+                runLogs.show(title, "");
+            } else {
+                vscode.window.showErrorMessage(`Failed to load step logs: ${message}`);
+            }
+        }
+    }));
+
+    context.subscriptions.push(vscode.commands.registerCommand('vscode-cds.rerunJob', async (item?: JobItem) => {
+        const repo = item?.run.workflow.repo.cdsRepo;
+        if (!item || !repo) {
+            vscode.window.showErrorMessage('No CDS job selected.');
+            return;
+        }
+        if (!isTerminatedStatus(item.run.run.status)) {
+            vscode.window.showInformationMessage('The workflow run must be finished before rerunning a job.');
+            return;
+        }
+        try {
+            await vscode.window.withProgress(
+                {
+                    location: vscode.ProgressLocation.Notification,
+                    title: `Restarting job ${item.job.jobId}...`,
+                },
+                () => CDS.rerunWorkflowJob(repo.projectKey, item.run.run.id, item.job.id),
+            );
+            workflowViewProvider.refreshRuns(item.run.workflow);
+            vscode.window.showInformationMessage(`Job ${item.job.jobId} restarted.`);
+        } catch (e) {
+            vscode.window.showErrorMessage(`Failed to restart job: ${commandErrorMessage(e)}`);
+        }
+    }));
+
+    context.subscriptions.push(vscode.commands.registerCommand('vscode-cds.openResult', async (item?: ResultItem) => {
+        if (!(item instanceof ResultItem)) {
+            vscode.window.showErrorMessage('No CDS result selected.');
+            return;
+        }
+        if (isFileResult(item.result)) {
+            await downloadResult(item, resultPreview);
+        } else {
+            resultPreview.show(item.result, item.run.run);
+        }
+    }));
+
+    context.subscriptions.push(vscode.commands.registerCommand('vscode-cds.previewResult', async (item?: ResultItem) => {
+        if (!(item instanceof ResultItem)) {
+            vscode.window.showErrorMessage('No CDS result selected.');
+            return;
+        }
+        await previewResult(item, resultPreview);
+    }));
+
+    context.subscriptions.push(vscode.commands.registerCommand('vscode-cds.downloadResult', async (item?: ResultItem) => {
+        if (!(item instanceof ResultItem)) {
+            vscode.window.showErrorMessage('No CDS result selected.');
+            return;
+        }
+        await downloadResult(item, resultPreview);
+    }));
+}
+
+function firstLine(value: string): string {
+    return value.split("\n").map((line) => line.trim()).find(Boolean) ?? value;
+}
+
+async function downloadResult(
+    item: ResultItem,
+    resultPreview: CDSResultPreview,
+): Promise<void> {
+    const repo = item.run.workflow.repo.cdsRepo;
+    if (!repo) {
+        vscode.window.showErrorMessage('No CDS repository data associated with this result.');
+        return;
+    }
+    const fileName = resultFileName(item.result) ?? item.result.id;
+    const baseDir = item.run.workflow.repo.repoRoot ?? os.homedir();
+    const target = await vscode.window.showSaveDialog({
+        title: `Download ${item.result.name}`,
+        defaultUri: vscode.Uri.file(path.join(baseDir, fileName)),
+        saveLabel: 'Download',
+    });
+    if (!target) {
+        return;
+    }
+    try {
+        await vscode.window.withProgress(
+            {
+                location: vscode.ProgressLocation.Notification,
+                title: `Downloading ${fileName}...`,
+            },
+            () => CDS.downloadWorkflowRunResult(
+                repo.projectKey,
+                item.run.run.id,
+                item.result.name,
+                target.fsPath,
+            ),
+        );
+        vscode.window.showInformationMessage(`Result downloaded to ${target.fsPath}.`);
+    } catch (e) {
+        const message = commandErrorMessage(e);
+        const action = await vscode.window.showErrorMessage(
+            `Failed to download ${fileName}: ${firstLine(message)}`,
+            'Show Details',
+        );
+        if (action === 'Show Details') {
+            resultPreview.show(item.result, item.run.run, { error: message });
+        }
+    }
+}
+
+async function previewResult(
+    item: ResultItem,
+    resultPreview: CDSResultPreview,
+): Promise<void> {
+    const repo = item.run.workflow.repo.cdsRepo;
+    if (!repo || !canPreviewResultContent(item.result)) {
+        resultPreview.show(item.result, item.run.run);
+        return;
+    }
+    const fileName = resultFileName(item.result) ?? 'result.txt';
+    try {
+        const content = await vscode.window.withProgress(
+            {
+                location: vscode.ProgressLocation.Notification,
+                title: `Loading ${item.result.name}...`,
+            },
+            async () => {
+                const dir = path.join(os.tmpdir(), 'cds-results', item.run.run.id, item.result.id);
+                await fs.promises.mkdir(dir, { recursive: true });
+                const destination = path.join(dir, fileName);
+                await CDS.downloadWorkflowRunResult(
+                    repo.projectKey,
+                    item.run.run.id,
+                    item.result.name,
+                    destination,
+                );
+                const raw = await fs.promises.readFile(destination, 'utf-8');
+                return raw.length > RESULT_PREVIEW_MAX_SIZE
+                    ? `${raw.substring(0, RESULT_PREVIEW_MAX_SIZE)}\n\n[truncated]`
+                    : raw;
+            },
+        );
+        resultPreview.show(item.result, item.run.run, { content });
+    } catch (e) {
+        resultPreview.show(item.result, item.run.run, { error: commandErrorMessage(e) });
+    }
+}
+
+function commandErrorMessage(e: unknown): string {
+    const err = e as { message?: string; stdout?: string; stderr?: string };
+    return [err.message, err.stdout, err.stderr]
+        .filter(Boolean)
+        .join("\n")
+        .trim();
 }
 
 async function currentGitBranch(cwd?: string): Promise<string> {
