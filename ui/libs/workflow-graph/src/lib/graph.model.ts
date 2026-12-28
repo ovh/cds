@@ -44,6 +44,10 @@ export class GraphNode {
             });
         };
         let alls = new Array<Map<string, string>>();
+        // A matrix still holding an expression has no known variant until the API interprets it.
+        if (Object.values(matrix).some(values => !Array.isArray(values))) {
+            return alls;
+        }
         generateMatrix(matrix, Object.keys(matrix), 0, new Map<string, string>(), alls);
         return alls;
     }

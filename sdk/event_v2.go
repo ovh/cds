@@ -29,7 +29,8 @@ const (
 	EventRunCrafted  EventType = "RunCrafted"
 	EventRunBuilding EventType = "RunBuilding"
 	// EventRunUpdated is sent when the definition of a running workflow changed, which happens when
-	// jobs coming from a template or a matrix replace the job that declared them.
+	// jobs coming from a template or a matrix replace the job that declared them, or when the
+	// expressions of a matrix are replaced by their values.
 	EventRunUpdated EventType = "RunUpdated"
 	EventRunEnded   EventType = "RunEnded"
 	EventRunRestart EventType = "RunRestart"
