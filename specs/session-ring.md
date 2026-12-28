@@ -88,6 +88,13 @@ name, the ring choice (saying which ring needs to validate MFA), MFA validation 
 the user's profile and logout. When a project requires MFA, the browser validates it for its current
 session and keeps its ring.
 
+When a regular user session opens a link to a project it can read neither through the as-code nor the
+legacy permissions, and the user holds the maintainer or admin ring, the UI offers to switch the
+session to maintainer. Accepting opens the page the link asked for. Declining leaves the session as
+it is, on the current page or on the home page when there is none. CDS does not tell a project that
+does not exist from one the session cannot read, so the offer mentions both. Reading a project never
+needs more than maintainer, so admin is not offered.
+
 In the project list, a project that requires MFA shows a padlock: open when MFA is validated in this
 browser, closed when opening the project will ask for it.
 
