@@ -283,16 +283,16 @@ See $ engine config command for more details.
 			serviceCtx := context.WithValue(ctx, cdslog.Service, s.service.Name())
 			log.Info(ctx, "%s> %s configuration applied", s.arg, s.service.Name())
 
+			serviceCtx, err := telemetry.Init(serviceCtx, conf.Telemetry, s.service)
+			if err != nil {
+				sdk.Exit("Unable to start tracing exporter: %v", err)
+			}
+
+			// The UI router keeps the context it receives in BeforeStart.
 			if srv, ok := s.service.(service.BeforeStart); ok {
 				if err := srv.BeforeStart(serviceCtx); err != nil {
 					sdk.Exit("Unable to start service %s: %v", s.arg, err)
 				}
-			}
-
-			var err error
-			serviceCtx, err = telemetry.Init(serviceCtx, conf.Telemetry, s.service)
-			if err != nil {
-				sdk.Exit("Unable to start tracing exporter: %v", err)
 			}
 
 			wg.Add(1)

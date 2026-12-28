@@ -22,3 +22,12 @@ testcases:
     url: '{{.hooks.url}}/mon/status'
     retry: 100
     delay: 1
+
+- name: Check UI exposes Prometheus metrics
+  steps:
+  - type: http
+    method: GET
+    url: '{{.ui.url}}/mon/metrics'
+    assertions:
+    - result.statuscode ShouldEqual 200
+    - result.body ShouldContainSubstring go_goroutines
