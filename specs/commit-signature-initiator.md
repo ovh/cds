@@ -3,7 +3,7 @@
 ## Overview
 
 A workflow run started by a repository push runs with the permissions of its initiator. For a push,
-the initiator is the CDS user identified from the signature of the pushed commit (or tag). The
+the initiator is the CDS user identified from the signature of the pushed commit (or tag, section 1.4). The
 signature is the only trusted source of identity: the author or committer written in the commit can be
 set to anything by whoever creates it.
 
@@ -24,8 +24,8 @@ key ID is never used to identify a user, and is never recorded or forwarded as t
 
 | VCS | Verification |
 |---|---|
-| GitHub, Gitea, Forgejo, Bitbucket Server | The verdict reported by the VCS for the commit or tag. |
-| Bitbucket Cloud, GitLab | CDS checks out the commit and verifies the signature itself, with a public key known to CDS. |
+| GitHub, Gitea, Forgejo, Bitbucket Server | The verdict reported by the VCS for the signature. |
+| Bitbucket Cloud, GitLab | CDS checks out the ref and verifies the signature itself, with a public key known to CDS. |
 
 When the VCS reports a reason with its verdict (GitHub, Gitea, Forgejo), the reason is shown to the
 user. Bitbucket Server reports no signature at all for a commit signed with a key it does not know, so
@@ -40,8 +40,11 @@ CDS comes from the `gpgKeyEmailAddressTemplate` setting of the API.
 | Key | Initiator |
 |---|---|
 | Registered on a CDS user profile | That user. |
-| Key of the VCS itself (commits the VCS creates, such as a merge or a rebase done from its web interface) | The committer reported by the VCS, which is the authenticated user who performed the operation. On GitHub and Forgejo, the author is used. |
-| Key of a VCS account configured on a project VCS | That VCS account, when it is the committer reported by the VCS. |
+| Key of a project VCS | The account of the project VCS using this key on the analyzed VCS server (same type and URL). Only CDS holds this key: the committer or tagger is not checked. |
+| Key of the VCS itself (commits the VCS creates, such as a merge or a rebase done from its web interface) | The committer reported by the VCS, which is the authenticated user who performed the operation. On GitHub and Forgejo, the author is used, and a tag signed with this key designates no one. |
+
+A project key that no project VCS uses on the analyzed server, or that several project VCS use there with
+different accounts, designates no one.
 
 A reported committer is mapped to a CDS user as follows:
 
@@ -50,6 +53,17 @@ A reported committer is mapped to a CDS user as follows:
 | GitHub, Bitbucket Server, Forgejo | The VCS account must be linked to the CDS user. A matching username is not enough. |
 | Gitea, GitLab | The committer username is matched to the CDS username. |
 | Bitbucket Cloud | Not supported: only keys registered on a CDS user profile identify a user. |
+
+### 1.4 Tags
+
+| VCS | Signature of a pushed tag |
+|---|---|
+| GitHub, Forgejo, Bitbucket Cloud, GitLab | The signature of the tag itself. |
+| Gitea, Bitbucket Server | The signature of the tagged commit. Bitbucket Server does not report tag signatures. |
+
+When the tag's own signature is used, the tagged commit signature is ignored: a lightweight tag, or an
+annotated tag without signature, is an unsigned push even when the tagged commit is signed. Tags are
+signed with `git tag -s`, or by default with `git config tag.gpgSign true`.
 
 ---
 
@@ -63,8 +77,11 @@ skips the signature check.
 |---|---|---|
 | Signature verified and mapped to a CDS user | Continues with that initiator | — |
 | Commit not signed, or signature not recognized by the VCS | `Skipped` | The VCS account |
+| Tag not signed | `Skipped` | — |
 | Signature present but not verified by the VCS | `Error` | The VCS account, with the VCS reason |
 | Signature verified but not mapped to a CDS user (key not registered in CDS, VCS account not linked, unknown committer) | `Error` | The CDS profile |
+| Tag signed with the key of the VCS itself (GitHub, Forgejo) | `Error` | The VCS account |
+| Project key used by no project VCS, or by several accounts, on the analyzed VCS server | `Error` | The project VCS configuration |
 
 An unsigned commit is skipped rather than failed so the event still reaches the workflows of other
 repositories allowed to run on it (section 3). A signature that cannot be trusted is an error: it is
@@ -107,7 +124,12 @@ A skipped workflow or a failed analysis carries the reason, worded so the user k
 |---|---|
 | Not signed | `commit <sha> is not signed, or its signature is not recognized by <vcs>: sign it with a GPG key registered on your <vcs> account` |
 | Not verified by the VCS | `commit <sha> signature with key <key> is not verified by <vcs> (reason: <reason>): check that the key and the committer email are registered on your <vcs> account` |
+| Tag not signed | `tag <name> is not signed` |
+| Tag not verified by the VCS | `tag <name> signature with key <key> is not verified by <vcs> (reason: <reason>): check that the key and the tagger email are registered on your <vcs> account` |
+| Tag signed with the key of the VCS | `tag <name> is signed with the key of <vcs> itself: sign it with a GPG key registered on your <vcs> account` |
 | Key unknown to CDS | `signing key <key> is not registered in CDS: add it to your CDS user profile` |
+| Project key used by no project VCS on the server | `signing key <key> of project <project> is not used by any VCS of this project on <vcs>` |
+| Project key used by several accounts on the server | `signing key <key> of project <project> is used by several accounts on <vcs>: <account> and <account>` |
 | VCS account not linked (GitHub) | `github user <name> is not linked to a CDS user: link your github account from your CDS profile` |
 | VCS account not linked (Bitbucket Server, Forgejo) | `<vcs type> user <name> is not linked to a CDS user` |
 | Committer email mapped to no Bitbucket Server account | `committer <name> <<email>> is not recognized by <vcs>: set the email of your <vcs> account in your git config` |

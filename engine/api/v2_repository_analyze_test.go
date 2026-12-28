@@ -3295,167 +3295,145 @@ func TestFindCommitter_GithubSignedTag_TaggerGPGKeyFound(t *testing.T) {
 	require.Equal(t, u.ID, initiator.UserID)
 }
 
-// TestFindCommitter_GithubTag_VCSUser_UnknownAuthor: tag annoté signé, mais la clé GPG n'est pas connue de CDS
-func TestFindCommitter_GithubTag_VCSUser_UnknownAuthor(t *testing.T) {
-	api, db, vcsProject, projKey, repoName, cleanup := setupFindCommitterTest(t)
-	defer cleanup()
-	ctx := context.TODO()
+// TestFindCommitter_TagSignedWithVCSKey ensures a tag signed with the key of GitHub or Forgejo designates no one,
+// while on the other VCS the signature of a tag is the tagged commit one, resolved as any commit.
+func TestFindCommitter_TagSignedWithVCSKey(t *testing.T) {
+	for _, vcsType := range []string{sdk.VCSTypeGithub, sdk.VCSTypeForgejo, sdk.VCSTypeBitbucketServer} {
+		t.Run(vcsType, func(t *testing.T) {
+			api, db, vcsProject, projKey, repoName, cleanup := setupFindCommitterTest(t)
+			defer cleanup()
+			ctx := context.TODO()
+			vcsProject.Type = vcsType
 
-	// Make sure the GPG key is absent from CDS
-	uk, err := user.LoadGPGKeyByKeyID(ctx, db, testGPGKeyID)
-	if err != nil && !sdk.ErrorIs(err, sdk.ErrNotFound) {
-		require.NoError(t, err)
-	}
-	if uk != nil {
-		require.NoError(t, user.DeleteGPGKey(db, *uk))
-	}
-
-	ctrl := gomock.NewController(t)
-	defer ctrl.Finish()
-	servicesClients := mock_services.NewMockClient(ctrl)
-	services.NewClient = func(_ []sdk.Service) services.Client { return servicesClients }
-
-	servicesClients.EXPECT().
-		DoJSONRequest(gomock.Any(), "GET", "/vcs/vcs-server/repos/myrepo/tags/v1.0", gomock.Any(), gomock.Any(), gomock.Any()).
-		DoAndReturn(func(ctx context.Context, method, path string, in interface{}, out interface{}, _ interface{}) (http.Header, int, error) {
-			tag := &sdk.VCSTag{
-				Tag:       "v1.0",
-				Sha:       "tagsha",
-				Hash:      "commitsha",
-				Signature: testGPGSignature,
+			if uk, err := user.LoadGPGKeyByKeyID(ctx, db, testGPGKeyID); err == nil && uk != nil {
+				require.NoError(t, user.DeleteGPGKey(db, *uk))
 			}
-			*(out.(*sdk.VCSTag)) = *tag
-			return nil, 200, nil
-		}).Times(1)
 
-	servicesClients.EXPECT().
-		DoJSONRequest(gomock.Any(), "GET", "/vcs/vcs-server/repos/myrepo/commits/commitsha", gomock.Any(), gomock.Any(), gomock.Any()).
-		DoAndReturn(func(ctx context.Context, method, path string, in interface{}, out interface{}, _ interface{}) (http.Header, int, error) {
-			c := &sdk.VCSCommit{
-				Author:    sdk.VCSAuthor{},
-				Committer: sdk.VCSAuthor{},
-				Hash:      "commitsha",
-				Signature: testGPGSignature,
+			ctrl := gomock.NewController(t)
+			defer ctrl.Finish()
+			servicesClients := mock_services.NewMockClient(ctrl)
+			services.NewClient = func(_ []sdk.Service) services.Client { return servicesClients }
+
+			wantErr := "tag v1.0 is signed with the key of vcs-server itself: sign it with a GPG key registered on your vcs-server account"
+			if vcsType == sdk.VCSTypeBitbucketServer {
+				servicesClients.EXPECT().
+					DoJSONRequest(gomock.Any(), "GET", "/vcs/vcs-server/repos/myrepo/commits/tagsha", gomock.Any(), gomock.Any(), gomock.Any()).
+					DoAndReturn(func(ctx context.Context, method, path string, in interface{}, out interface{}, _ interface{}) (http.Header, int, error) {
+						*(out.(*sdk.VCSCommit)) = sdk.VCSCommit{Hash: "commitsha", Committer: sdk.VCSAuthor{Name: "someone", Email: "someone@example.com"}}
+						return nil, 200, nil
+					}).Times(1)
+				wantErr = "committer someone <someone@example.com> is not recognized by vcs-server: set the email of your vcs-server account in your git config"
 			}
-			*(out.(*sdk.VCSCommit)) = *c
-			return nil, 200, nil
-		}).Times(1)
 
-	vcsPublicKeys := map[string][]GPGKey{"vcs-server": {{ID: testGPGKeyID}}}
-	initiator, status, errMsg, err := findCommitter(ctx, api.Cache, db.DbMap, "refs/tags/v1.0", "commitsha", testGPGKeyID, projKey, vcsProject, repoName, vcsPublicKeys)
+			vcsPublicKeys := map[string][]GPGKey{"vcs-server": {{ID: testGPGKeyID}}}
+			initiator, status, errMsg, err := findCommitter(ctx, api.Cache, db.DbMap, "refs/tags/v1.0", "tagsha", testGPGKeyID, projKey, vcsProject, repoName, vcsPublicKeys)
 
-	require.NoError(t, err)
-	require.Equal(t, sdk.RepositoryAnalysisStatusError, status)
-	require.Contains(t, errMsg, "unable to find commiter for commit commitsha")
-	require.Nil(t, initiator)
+			require.NoError(t, err)
+			require.Nil(t, initiator)
+			require.Equal(t, sdk.RepositoryAnalysisStatusError, status)
+			require.Equal(t, wantErr, errMsg)
+		})
+	}
 }
 
-// TestFindCommitter_GithubUnsignedTag_CommitterFound: tag léger (pas de signature), le committer a un user link Github dans CDS
-func TestFindCommitter_GithubUnsignedTag_CommitterFound(t *testing.T) {
-	api, db, vcsProject, projKey, repoName, cleanup := setupFindCommitterTest(t)
-	defer cleanup()
-	ctx := context.TODO()
-
-	u, _ := assets.InsertLambdaUser(t, db)
-	githubID := sdk.RandomString(8)
-	githubUsername := sdk.RandomString(10)
-	ul := sdk.UserLink{
-		Type:               "github",
-		AuthentifiedUserID: u.ID,
-		Username:           githubUsername,
-		ExternalID:         githubID,
-	}
-	require.NoError(t, link.Insert(ctx, db, &ul))
-
-	ctrl := gomock.NewController(t)
-	defer ctrl.Finish()
-	servicesClients := mock_services.NewMockClient(ctrl)
-	services.NewClient = func(_ []sdk.Service) services.Client { return servicesClients }
-
-	// Tag sans signature → branche else → appel au commit pointé par le tag
-	servicesClients.EXPECT().
-		DoJSONRequest(gomock.Any(), "GET", "/vcs/vcs-server/repos/myrepo/tags/v1.0", gomock.Any(), gomock.Any(), gomock.Any()).
-		DoAndReturn(func(ctx context.Context, method, path string, in interface{}, out interface{}, _ interface{}) (http.Header, int, error) {
-			tag := &sdk.VCSTag{
-				Tag:  "v1.0",
-				Sha:  "tagsha",
-				Hash: "commitsha",
-			}
-			*(out.(*sdk.VCSTag)) = *tag
-			return nil, 200, nil
-		}).Times(1)
-
-	servicesClients.EXPECT().
-		DoJSONRequest(gomock.Any(), "GET", "/vcs/vcs-server/repos/myrepo/commits/commitsha", gomock.Any(), gomock.Any(), gomock.Any()).
-		DoAndReturn(func(ctx context.Context, method, path string, in interface{}, out interface{}, _ interface{}) (http.Header, int, error) {
-			commit := &sdk.VCSCommit{
-				Author: sdk.VCSAuthor{
-					Name: githubUsername,
-					ID:   githubID,
-				},
-			}
-			*(out.(*sdk.VCSCommit)) = *commit
-			return nil, 200, nil
-		}).Times(1)
-
-	vcsPublicKeys := map[string][]GPGKey{"vcs-server": {{ID: testGPGKeyID}}}
-	// sha="tagsha" = SHA de l'objet tag, tag.Hash="commitsha" = SHA du commit → vérifie que tag.Hash est bien utilisé
-	initiator, status, errMsg, err := findCommitter(ctx, api.Cache, db.DbMap, "refs/tags/v1.0", "tagsha", testGPGKeyID, projKey, vcsProject, repoName, vcsPublicKeys)
-
-	require.NoError(t, err)
-	require.Empty(t, status)
-	require.Empty(t, errMsg)
-	require.NotNil(t, initiator)
-	require.Equal(t, u.ID, initiator.UserID)
+// insertProjectKeyVCS registers a project VCS signing with the given project key as the given account.
+func insertProjectKeyVCS(t *testing.T, db gorpmapper.SqlExecutorWithTx, projID int64, name, vcsType, url, keyName, username string) {
+	require.NoError(t, vcs.Insert(context.TODO(), db, &sdk.VCSProject{
+		Name:         name,
+		Type:         vcsType,
+		URL:          url,
+		ProjectID:    projID,
+		Created:      time.Now(),
+		LastModified: time.Now(),
+		CreatedBy:    "insertProjectKeyVCS",
+		Auth:         sdk.VCSAuthProject{Username: username, GPGKeyName: keyName},
+	}))
 }
 
-// TestFindCommitter_GithubUnsignedTag_CommitterNotFound: tag léger, le committer n'a pas de user link Github dans CDS
-func TestFindCommitter_GithubUnsignedTag_CommitterNotFound(t *testing.T) {
-	api, db, vcsProject, projKey, repoName, cleanup := setupFindCommitterTest(t)
-	defer cleanup()
-	ctx := context.TODO()
+// TestFindCommitter_ProjectKey ensures a project key identifies the account of the project VCS using it on the
+// analyzed server, for commits and tags, without reading the commit, the tag or any login.
+func TestFindCommitter_ProjectKey(t *testing.T) {
+	tests := []struct {
+		name         string
+		vcsType      string
+		url          string
+		ref          string
+		vcs          func(t *testing.T, db gorpmapper.SqlExecutorWithTx, projID int64, keyName string)
+		wantUsername string
+		wantErr      string
+	}{
+		{
+			name:    "github commit",
+			vcsType: sdk.VCSTypeGithub, url: "https://github.com", ref: "refs/heads/master",
+			wantUsername: "robot-github",
+		},
+		{
+			name:    "github tag",
+			vcsType: sdk.VCSTypeGithub, url: "https://github.com", ref: "refs/tags/v1.0",
+			wantUsername: "robot-github",
+		},
+		{
+			name:    "forgejo tag on a server url written differently",
+			vcsType: sdk.VCSTypeForgejo, url: "https://Forgejo.example.com/", ref: "refs/tags/v1.0",
+			wantUsername: "robot-forgejo",
+		},
+		{
+			name:    "bitbucket server commit",
+			vcsType: sdk.VCSTypeBitbucketServer, url: "https://stash.example.com", ref: "refs/heads/master",
+			wantUsername: "robot-bitbucket",
+		},
+		{
+			name:    "no project vcs on the analyzed server",
+			vcsType: sdk.VCSTypeGitlab, url: "https://gitlab.example.com", ref: "refs/heads/master",
+			wantErr: "is not used by any VCS of this project on vcs-analyzed",
+		},
+		{
+			name:    "several accounts on the analyzed server",
+			vcsType: sdk.VCSTypeGithub, url: "https://github.com", ref: "refs/tags/v1.0",
+			vcs: func(t *testing.T, db gorpmapper.SqlExecutorWithTx, projID int64, keyName string) {
+				insertProjectKeyVCS(t, db, projID, "vcs-github-other", sdk.VCSTypeGithub, "https://github.com", keyName, "robot-other")
+			},
+			wantErr: "is used by several accounts on vcs-analyzed",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			api, db, _, projKey, repoName, cleanup := setupFindCommitterTest(t)
+			defer cleanup()
+			ctx := context.TODO()
 
-	unknownGithubID := sdk.RandomString(8)
-	unknownGithubUsername := sdk.RandomString(10)
-
-	ctrl := gomock.NewController(t)
-	defer ctrl.Finish()
-	servicesClients := mock_services.NewMockClient(ctrl)
-	services.NewClient = func(_ []sdk.Service) services.Client { return servicesClients }
-
-	servicesClients.EXPECT().
-		DoJSONRequest(gomock.Any(), "GET", "/vcs/vcs-server/repos/myrepo/tags/v1.0", gomock.Any(), gomock.Any(), gomock.Any()).
-		DoAndReturn(func(ctx context.Context, method, path string, in interface{}, out interface{}, _ interface{}) (http.Header, int, error) {
-			tag := &sdk.VCSTag{
-				Tag:  "v1.0",
-				Sha:  "tagsha",
-				Hash: "commitsha",
+			proj, err := project.Load(ctx, db, projKey)
+			require.NoError(t, err)
+			keyName := "proj-" + sdk.RandomString(8)
+			pk := insertTestProjectKey(t, db, proj.ID, keyName, sdk.KeyTypePGP, "robot@example.com")
+			insertProjectKeyVCS(t, db, proj.ID, "vcs-github", sdk.VCSTypeGithub, "https://github.com", keyName, "robot-github")
+			insertProjectKeyVCS(t, db, proj.ID, "vcs-forgejo", sdk.VCSTypeForgejo, "https://forgejo.example.com", keyName, "robot-forgejo")
+			insertProjectKeyVCS(t, db, proj.ID, "vcs-bitbucket", sdk.VCSTypeBitbucketServer, "https://stash.example.com", keyName, "robot-bitbucket")
+			if tt.vcs != nil {
+				tt.vcs(t, db, proj.ID, keyName)
 			}
-			*(out.(*sdk.VCSTag)) = *tag
-			return nil, 200, nil
-		}).Times(1)
 
-	servicesClients.EXPECT().
-		DoJSONRequest(gomock.Any(), "GET", "/vcs/vcs-server/repos/myrepo/commits/commitsha", gomock.Any(), gomock.Any(), gomock.Any()).
-		DoAndReturn(func(ctx context.Context, method, path string, in interface{}, out interface{}, _ interface{}) (http.Header, int, error) {
-			commit := &sdk.VCSCommit{
-				Author: sdk.VCSAuthor{
-					Name: unknownGithubUsername,
-					ID:   unknownGithubID,
-				},
+			// No VCS call is expected: neither the commit nor the tag is read
+			ctrl := gomock.NewController(t)
+			defer ctrl.Finish()
+			servicesClients := mock_services.NewMockClient(ctrl)
+			services.NewClient = func(_ []sdk.Service) services.Client { return servicesClients }
+
+			analyzedVCS := sdk.VCSProject{Name: "vcs-analyzed", Type: tt.vcsType, URL: tt.url}
+			initiator, status, errMsg, err := findCommitter(ctx, api.Cache, db.DbMap, tt.ref, "commitsha", pk.LongKeyID, projKey, analyzedVCS, repoName, nil)
+
+			require.NoError(t, err)
+			if tt.wantErr != "" {
+				require.Nil(t, initiator)
+				require.Equal(t, sdk.RepositoryAnalysisStatusError, status)
+				require.Contains(t, errMsg, tt.wantErr)
+				return
 			}
-			*(out.(*sdk.VCSCommit)) = *commit
-			return nil, 200, nil
-		}).Times(1)
-
-	vcsPublicKeys := map[string][]GPGKey{"vcs-server": {{ID: testGPGKeyID}}}
-	// sha="tagsha" = SHA de l'objet tag, tag.Hash="commitsha" = SHA du commit → vérifie que tag.Hash est bien utilisé
-	initiator, status, errMsg, err := findCommitter(ctx, api.Cache, db.DbMap, "refs/tags/v1.0", "tagsha", testGPGKeyID, projKey, vcsProject, repoName, vcsPublicKeys)
-
-	require.NoError(t, err)
-	require.Equal(t, sdk.RepositoryAnalysisStatusError, status)
-	require.Contains(t, errMsg, unknownGithubUsername)
-	require.Nil(t, initiator)
+			require.Empty(t, status)
+			require.Empty(t, errMsg)
+			require.Equal(t, &sdk.V2Initiator{VCS: "vcs-analyzed", VCSUsername: tt.wantUsername}, initiator)
+		})
+	}
 }
 
 // insertAnalysisDeadlineTestRepository builds the minimum a repository analysis
@@ -3654,6 +3632,77 @@ func TestAnalyzeGithubUnverifiedSignature(t *testing.T) {
 	require.Empty(t, analysisUpdated.Data.SignKeyID)
 }
 
+// TestAnalyzeUnsignedTag ensures an unsigned tag is skipped like an unsigned commit: the tagged commit
+// signature is never used to identify the initiator.
+func TestAnalyzeUnsignedTag(t *testing.T) {
+	for _, vcsType := range []string{sdk.VCSTypeGithub, sdk.VCSTypeForgejo} {
+		t.Run(vcsType, func(t *testing.T) {
+			api, db, _ := newTestAPI(t)
+			ctx := context.TODO()
+
+			key1 := sdk.RandomString(10)
+			proj1 := assets.InsertTestProject(t, db, api.Cache, key1, key1)
+			vcsProject := assets.InsertTestVCSProject(t, db, proj1.ID, "vcs-server", vcsType)
+
+			repo := sdk.ProjectRepository{
+				Name:         "myrepo",
+				Created:      time.Now(),
+				VCSProjectID: vcsProject.ID,
+				CreatedBy:    "me",
+				ProjectKey:   proj1.Key,
+			}
+			require.NoError(t, repository.Insert(ctx, db, &repo))
+
+			analysis := sdk.ProjectRepositoryAnalysis{
+				Status:              sdk.RepositoryAnalysisStatusInProgress,
+				Commit:              "tagsha",
+				ProjectKey:          proj1.Key,
+				ProjectRepositoryID: repo.ID,
+				Created:             time.Now(),
+				LastModified:        time.Now(),
+				Ref:                 "refs/tags/v1.0",
+				VCSProjectID:        vcsProject.ID,
+			}
+			require.NoError(t, repository.InsertAnalysis(ctx, db, &analysis))
+
+			s, _ := assets.InsertService(t, db, t.Name()+"_VCS", sdk.TypeVCS)
+			sHooks, _ := assets.InsertService(t, db, t.Name()+"_HOOKS", sdk.TypeHooks)
+			ctrl := gomock.NewController(t)
+			defer ctrl.Finish()
+			servicesClients := mock_services.NewMockClient(ctrl)
+			services.NewClient = func(_ []sdk.Service) services.Client {
+				return servicesClients
+			}
+			defer func() {
+				_ = services.Delete(db, s)
+				_ = services.Delete(db, sHooks)
+				services.NewClient = services.NewDefaultClient
+			}()
+
+			servicesClients.EXPECT().DoJSONRequest(gomock.Any(), "POST", "/v2/repository/event/callback", gomock.Any(), gomock.Any()).AnyTimes()
+
+			// The tagged commit is signed but the tag is not: no call to the commit is expected
+			servicesClients.EXPECT().
+				DoJSONRequest(gomock.Any(), "GET", "/vcs/vcs-server/repos/myrepo/tags/v1.0", gomock.Any(), gomock.Any(), gomock.Any()).
+				DoAndReturn(
+					func(ctx context.Context, method, path string, in interface{}, out interface{}, _ interface{}) (http.Header, int, error) {
+						*(out.(*sdk.VCSTag)) = sdk.VCSTag{Tag: "v1.0", Sha: "tagsha", Hash: "commitsha"}
+						return nil, 200, nil
+					},
+				).Times(1)
+
+			require.NoError(t, api.analyzeRepository(ctx, repo.ID, analysis.ID))
+
+			analysisUpdated, err := repository.LoadRepositoryAnalysisById(ctx, db, repo.ID, analysis.ID)
+			require.NoError(t, err)
+			require.Equal(t, sdk.RepositoryAnalysisStatusSkipped, analysisUpdated.Status)
+			require.Equal(t, "tag v1.0 is not signed", analysisUpdated.Data.Error)
+			require.Empty(t, analysisUpdated.Data.Initiator.UserID)
+			require.Empty(t, analysisUpdated.Data.SignKeyID)
+		})
+	}
+}
+
 func TestCommitSignatureUntrustedReason(t *testing.T) {
 	tests := []struct {
 		name string
@@ -3664,6 +3713,9 @@ func TestCommitSignatureUntrustedReason(t *testing.T) {
 		{"unverified with reason", commitSignature{KeyID: "F344BDDCE15F17D7", Reason: "unverified_email"}, "commit abcdef signature with key F344BDDCE15F17D7 is not verified by github (reason: unverified_email): check that the key and the committer email are registered on your github account"},
 		{"unverified without reason", commitSignature{KeyID: "F344BDDCE15F17D7"}, "commit abcdef signature with key F344BDDCE15F17D7 is not verified by github: check that the key and the committer email are registered on your github account"},
 		{"verified", commitSignature{KeyID: "F344BDDCE15F17D7", Verified: true, Reason: "valid"}, ""},
+		{"unsigned tag", commitSignature{Tag: "v1.0"}, "tag v1.0 is not signed"},
+		{"unverified tag", commitSignature{Tag: "v1.0", KeyID: "F344BDDCE15F17D7", Reason: "unverified_email"}, "tag v1.0 signature with key F344BDDCE15F17D7 is not verified by github (reason: unverified_email): check that the key and the tagger email are registered on your github account"},
+		{"verified tag", commitSignature{Tag: "v1.0", KeyID: "F344BDDCE15F17D7", Verified: true}, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

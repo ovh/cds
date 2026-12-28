@@ -45,6 +45,11 @@ steps:
     vars:
       gpgKeyEmail:
         from: result.systemout
+  # Without an email given, the project VCS signs with the email of the project GPG key, registered below on the account
+  - script: echo "{{.input.git_emailAddress}}" | grep . || echo "{{.gpgKeyEmail}}"
+    vars:
+      vcsEmailAddress:
+        from: result.systemout
   - script: awk '{printf "%s\\\\n", $0}' /tmp/project_gpg_{{.input.cds_project}}.asc
     vars:
       gpgKeyPub:
@@ -92,7 +97,7 @@ steps:
         token: "{{.input.git_password}}"
         sshKeyName: "{{.sshKeyName}}"
         gpgKeyName: "{{.gpgKeyName}}"
-        emailAddress: "{{.input.git_emailAddress}}"
+        emailAddress: "{{.vcsEmailAddress}}"
       EOF
   # Import VCS Server configuration on the project
   - script: >

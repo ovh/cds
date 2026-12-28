@@ -2,6 +2,7 @@ package hooks
 
 import (
 	"context"
+	"strings"
 
 	"github.com/ovh/cds/sdk"
 	"github.com/ovh/cds/sdk/gpg"
@@ -34,7 +35,9 @@ func (s *Service) extractDataFromForgejoPushEvent(ctx context.Context, body []by
 	if !extractedData.CDSEventType.IsValidForEventName(extractedData.CDSEventName) {
 		return "", extractedData, sdk.NewErrorFrom(sdk.ErrNotImplemented, "unknown action %q for event %q", extractedData.CDSEventType, extractedData.CDSEventName)
 	}
-	if request.HeadCommit != nil && request.HeadCommit.Verification != nil {
+	// On a tag push, head_commit is the tagged commit: the tag signature is read by the API from the tag itself
+	isTag := strings.HasPrefix(request.Ref, sdk.GitRefTagPrefix)
+	if !isTag && request.HeadCommit != nil && request.HeadCommit.Verification != nil {
 		extractedData.CommitVerified = request.HeadCommit.Verification.Verified
 		// The key ID is written by the signer: only keep it once Forgejo verified the signature.
 		if extractedData.CommitVerified {
