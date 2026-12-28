@@ -30,6 +30,7 @@ import (
 	"github.com/ovh/cds/engine/hatchery/local"
 	"github.com/ovh/cds/engine/hatchery/openstack"
 	"github.com/ovh/cds/engine/hatchery/swarm"
+	"github.com/ovh/cds/engine/hatchery/tart"
 	"github.com/ovh/cds/engine/hatchery/vsphere"
 	"github.com/ovh/cds/engine/hooks"
 	"github.com/ovh/cds/engine/migrateservice"
@@ -130,6 +131,23 @@ func configBootstrap(args []string) Configuration {
 			conf.Hatchery.VSphere.GuestCredentials = []vsphere.GuestCredential{{
 				ModelVMWare: "debian12",
 			}}
+		case sdk.TypeHatchery + ":tart":
+			conf.Hatchery.Tart = &tart.HatcheryConfiguration{}
+			defaults.SetDefaults(conf.Hatchery.Tart)
+			conf.Hatchery.Tart.Name = "cds-hatchery-tart-" + namesgenerator.GetRandomNameCDS()
+			conf.Hatchery.Tart.HTTP.Port = 8086
+			conf.Hatchery.Tart.OSArch = []string{"darwin/arm64"}
+			// One Mac runs at most 2 macOS VMs at once
+			conf.Hatchery.Tart.Provision.MaxWorker = 2
+			conf.Hatchery.Tart.Provision.MaxConcurrentProvisioning = 2
+			conf.Hatchery.Tart.Endpoints = []tart.EndpointConfig{{
+				URL:      "https://mac-1.example.org:8443",
+				Audience: "tart-api-mac-1",
+			}}
+			conf.Hatchery.Tart.Flavors = []tart.FlavorConfig{
+				{Name: "macos-m", CPU: 6, MemoryMiB: 16384},
+				{Name: "macos-l", CPU: 8, MemoryMiB: 22528},
+			}
 		case sdk.TypeHooks:
 			conf.Hooks = &hooks.Configuration{}
 			defaults.SetDefaults(conf.Hooks)
@@ -536,6 +554,14 @@ func configSetStartupData(conf *Configuration) (string, error) {
 			var a kubernetes.CustomAnnotation
 			defaults.SetDefaults(&a)
 			conf.Hatchery.Kubernetes.CustomAnnotations = append(conf.Hatchery.Kubernetes.CustomAnnotations, a)
+		}
+
+		// The tart hatchery is v2 only: its token is a hatchery consumer
+		// token created on the API, not a startup consumer
+		if h.Tart != nil {
+			privateKey, _ := jws.NewRandomRSAKey()
+			privateKeyPEM, _ := jws.ExportPrivateKey(privateKey)
+			h.Tart.RSAPrivateKey = string(privateKeyPEM)
 		}
 	}
 
