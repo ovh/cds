@@ -42,18 +42,12 @@ func NewStep(act sdk.Action) Step {
 				s.Coverage.Path = path.Value
 			}
 		case sdk.ArtifactDownload:
-			s.ArtifactDownload = &StepArtifactDownload{}
-			path := sdk.ParameterFind(act.Parameters, "path")
-			if path != nil {
-				s.ArtifactDownload.Path = path.Value
-			}
-			tag := sdk.ParameterFind(act.Parameters, "tag")
-			if tag != nil {
-				s.ArtifactDownload.Tag = tag.Value
-			}
-			pattern := sdk.ParameterFind(act.Parameters, "pattern")
-			if pattern != nil {
-				s.ArtifactDownload.Pattern = pattern.Value
+			s.ArtifactDownload = &StepArtifactDownload{
+				Path:     sdk.ParameterValue(act.Parameters, "path"),
+				Tag:      sdk.ParameterValue(act.Parameters, "tag"),
+				Pattern:  sdk.ParameterValue(act.Parameters, "pattern"),
+				Workflow: sdk.ParameterValue(act.Parameters, "workflow"),
+				Number:   sdk.ParameterValue(act.Parameters, "number"),
 			}
 		case sdk.ArtifactUpload:
 			s.ArtifactUpload = &StepArtifactUpload{}
@@ -273,9 +267,11 @@ type StepCoverage struct {
 
 // StepArtifactDownload represents exported artifact download step.
 type StepArtifactDownload struct {
-	Path    string `json:"path,omitempty" yaml:"path,omitempty" jsonschema:"required"`
-	Pattern string `json:"pattern,omitempty" yaml:"pattern,omitempty"`
-	Tag     string `json:"tag,omitempty" yaml:"tag,omitempty" jsonschema:"required"`
+	Path     string `json:"path,omitempty" yaml:"path,omitempty" jsonschema:"required"`
+	Pattern  string `json:"pattern,omitempty" yaml:"pattern,omitempty"`
+	Tag      string `json:"tag,omitempty" yaml:"tag,omitempty"`
+	Workflow string `json:"workflow,omitempty" yaml:"workflow,omitempty"`
+	Number   string `json:"number,omitempty" yaml:"number,omitempty"`
 }
 
 // StepArtifactUpload represents exported artifact upload step.

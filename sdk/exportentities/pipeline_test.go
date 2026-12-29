@@ -107,6 +107,8 @@ var (
 												Type:  sdk.StringParameter,
 												Value: "thepattern",
 											},
+											{Name: "workflow", Type: sdk.StringParameter, Value: "Producer"},
+											{Name: "number", Type: sdk.StringParameter, Value: "{{.cds.pip.sourceRun}}"},
 										},
 									},
 									{
