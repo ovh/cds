@@ -76,6 +76,10 @@ func (actPlugin *runActionDownloadArtifactlugin) perform(ctx context.Context, na
 
 	filteredRunResults := make([]sdk.V2WorkflowRunResult, 0)
 	for _, r := range response.RunResults {
+		// Parallel jobs can publish a result before its upload finishes.
+		if r.Status == sdk.V2WorkflowRunResultStatusPending || r.Status == sdk.V2WorkflowRunResultStatusCancelled {
+			continue
+		}
 		if r.Type == sdk.V2WorkflowRunResultTypeGeneric || r.Type == sdk.V2WorkflowRunResultTypeCoverage {
 			filteredRunResults = append(filteredRunResults, r)
 		}
@@ -100,7 +104,7 @@ func (actPlugin *runActionDownloadArtifactlugin) perform(ctx context.Context, na
 		return errors.New("unable to retrieve worker config")
 	}
 
-	grpcplugins.Logf(&actPlugin.Common, "Total number of files that will be downloaded: %d", len(response.RunResults))
+	grpcplugins.Logf(&actPlugin.Common, "Total number of files that will be downloaded: %d", len(filteredRunResults))
 
 	for i, r := range filteredRunResults {
 		t0 := time.Now()
