@@ -8,6 +8,19 @@
 
 ![img](../images/artifact-download-logs.png)
 
+## Download from another run
+
+Set the advanced parameters `workflow` and `number` to select a source workflow and run in the same project. For example, to download a file from run 42 of the Build workflow:
+
+```yaml
+- artifactDownload:
+    path: ./release
+    workflow: Build
+    number: "42"
+```
+
+Omitting `workflow` selects the current workflow. Omitting `number` or setting it to `"0"` uses the current run number, even if you select another workflow.
+
 ## Worker Download Command
 
 You can download an artifact with the built-in action - or use the worker command.

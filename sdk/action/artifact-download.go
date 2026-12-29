@@ -21,6 +21,19 @@ var ArtifactDownload = Manifest{
 				Description: "Artifact are uploaded with a tag, generally {{.cds.version}}.",
 				Type:        sdk.StringParameter,
 				Value:       "{{.cds.version}}",
+				Advanced:    true,
+			},
+			{
+				Name:        "workflow",
+				Description: "Source workflow in the current project. Defaults to the current workflow.",
+				Type:        sdk.StringParameter,
+				Advanced:    true,
+			},
+			{
+				Name:        "number",
+				Description: "Source run number. Empty or 0 uses the current run number.",
+				Type:        sdk.StringParameter,
+				Advanced:    true,
 			},
 			{
 				Name:        "pattern",
