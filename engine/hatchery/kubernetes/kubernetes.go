@@ -368,6 +368,7 @@ func (h *HatcheryKubernetes) SpawnWorker(ctx context.Context, spawnArgs hatchery
 			Annotations: map[string]string{},
 		},
 		Spec: apiv1.PodSpec{
+			SecurityContext:               h.Config.WorkerPodSecurityContext.DeepCopy(),
 			RestartPolicy:                 apiv1.RestartPolicyNever,
 			TerminationGracePeriodSeconds: &gracePeriodSecs,
 			Containers: []apiv1.Container{
@@ -513,6 +514,10 @@ func (h *HatcheryKubernetes) SpawnWorker(ctx context.Context, spawnArgs hatchery
 		podSchema.Spec.Containers = append(podSchema.Spec.Containers, serviceContainer)
 		podSchema.Spec.HostAliases[0].Hostnames[nService+1] = strings.ToLower(sName)
 		nService++
+	}
+
+	for i := range podSchema.Spec.Containers {
+		podSchema.Spec.Containers[i].SecurityContext = h.Config.WorkerContainerSecurityContext.DeepCopy()
 	}
 
 	_, err = h.kubeClient.PodCreate(ctx, h.Config.Namespace, &podSchema, metav1.CreateOptions{})
