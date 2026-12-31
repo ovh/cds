@@ -198,9 +198,9 @@ func loadNodeJobRunQueue(ctx context.Context, db gorp.SqlExecutor, store cache.S
 		return nil, sdk.WrapError(err, "Unable to load job runs (Select)")
 	}
 
+	loadQueueBookings(ctx, store, sqlJobs)
 	jobs := make([]sdk.WorkflowNodeJobRun, 0, len(sqlJobs))
 	for i := range sqlJobs {
-		getHatcheryInfo(ctx, store, &sqlJobs[i])
 		if skipBooked && sqlJobs[i].BookedBy.ID != 0 {
 			log.Info(ctx, "LoadNodeJobRunQueue> WorkflowNodeRunJob %d skipped (booked by %q)", sqlJobs[i].ID, sqlJobs[i].BookedBy.Name)
 			continue
@@ -422,6 +422,32 @@ func UpdateNodeJobRun(ctx context.Context, db gorp.SqlExecutor, j *sdk.WorkflowN
 
 func keyBookJob(id int64) string {
 	return cache.Key("book", "job", strconv.FormatInt(id, 10))
+}
+
+func loadQueueBookings(ctx context.Context, store cache.Store, jobs []JobRun) {
+	if len(jobs) == 0 {
+		return
+	}
+	keys := make([]string, len(jobs))
+	for i := range jobs {
+		keys[i] = keyBookJob(jobs[i].ID)
+	}
+	values, err := store.MGet(ctx, keys...)
+	if err != nil {
+		log.Error(ctx, "cannot load job bookings from cache: %v", err)
+		return
+	}
+	for i, value := range values {
+		if len(value) == 0 {
+			continue
+		}
+		var h sdk.Service
+		if err := sdk.JSONUnmarshal(value, &h); err != nil {
+			log.Error(ctx, "cannot decode booking %s: %v", keys[i], err)
+			continue
+		}
+		jobs[i].BookedBy = sdk.BookedBy{ID: h.ID, Name: h.Name}
+	}
 }
 
 func getHatcheryInfo(ctx context.Context, store cache.Store, j *JobRun) {

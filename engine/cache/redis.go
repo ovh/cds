@@ -136,6 +136,32 @@ func (s *RedisStore) Get(key string, value interface{}) (bool, error) {
 	return false, nil
 }
 
+// MGet returns cached JSON in key order, with nil entries for missing keys.
+func (s *RedisStore) MGet(ctx context.Context, keys ...string) ([]json.RawMessage, error) {
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	if s.Client == nil {
+		return nil, sdk.WithStack(fmt.Errorf("redis> cannot get redis client"))
+	}
+	values, err := s.Client.MGet(ctx, keys...).Result()
+	if err != nil {
+		return nil, sdk.WrapError(err, "redis> mget error")
+	}
+	result := make([]json.RawMessage, len(values))
+	for i, value := range values {
+		if value == nil {
+			continue
+		}
+		raw, ok := value.(string)
+		if !ok {
+			return nil, fmt.Errorf("redis> unexpected MGET value type %T at index %d", value, i)
+		}
+		result[i] = json.RawMessage(raw)
+	}
+	return result, nil
+}
+
 // SetWithTTL a value in local store (0 for eternity)
 func (s *RedisStore) SetWithTTL(key string, value interface{}, ttl int) error {
 	if s.Client == nil {
